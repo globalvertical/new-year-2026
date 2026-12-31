@@ -463,3 +463,49 @@ button.primary {
 }
 .reveal-char--instant { opacity: 1; animation: none; }
 .subtitle--instant { opacity: 1; animation: none; }
+
+/* ---------- 迎新 refinement ---------- */
+.title {
+  font-size: clamp(84px, 16vw, 188px);
+  letter-spacing: 0.30em;
+  text-indent: 0.30em;
+  font-weight: 600;
+}
+.hero { top: calc(env(safe-area-inset-top, 0px) + 9dvh); }
+.subtitle { letter-spacing: 0.62em; text-indent: 0.62em; }
+.count-prefix {
+  margin-top: 34px;
+  font-size: clamp(16px, 2.6vw, 22px);
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  color: rgba(245, 235, 221, 0.94);
+  text-shadow: 0 2px 24px rgba(0,0,0,0.85);
+}
+.count-prefix::before, .count-prefix::after {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: clamp(28px, 6vw, 64px);
+  height: 1px;
+  margin: 0 18px 4px;
+  background: linear-gradient(90deg, transparent, rgba(214,179,106,0.75));
+}
+.count-prefix::after { background: linear-gradient(90deg, rgba(214,179,106,0.75), transparent); }
+.controls button {
+  background: rgba(8, 11, 22, 0.34);
+  border-color: rgba(214, 179, 106, 0.28);
+  font-size: 12.5px;
+}
+.brand { letter-spacing: 0.38em; }
+@media (max-width: 560px) {
+  .title { font-size: clamp(76px, 24vw, 118px); }
+  .hero { top: calc(env(safe-area-inset-top, 0px) + 12dvh); }
+  .count-prefix { margin-top: 26px; letter-spacing: 0.3em; text-indent: 0.3em; }
+  .count-prefix::before, .count-prefix::after { width: 22px; margin: 0 10px 4px; }
+  .hint { font-size: 12.5px; letter-spacing: 0.14em; text-indent: 0.14em; line-height: 1.8; padding: 0 8px; }
+  .fineprint { font-size: 10px; line-height: 1.7; }
+}
+@media (max-height: 500px) {
+  .title { font-size: clamp(44px, 13dvh, 76px); }
+  .count-prefix { margin-top: 12px; }
+}
