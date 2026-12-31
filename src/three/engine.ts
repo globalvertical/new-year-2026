@@ -539,7 +539,7 @@ class Engine3D implements EngineHandle {
     const digitMat = new THREE.MeshBasicMaterial({
       map: this.digitTexture, transparent: true, depthWrite: false,
     });
-    this.digitPlane = new THREE.Mesh(new THREE.PlaneGeometry(14, 3.6), digitMat);
+    this.digitPlane = new THREE.Mesh(new THREE.PlaneGeometry(13.2, 3.4), digitMat);
     this.digitPlane.position.set(0, -3.1, -1.5);
     this.digitPlane.renderOrder = 2;
     this.scene.add(this.digitPlane);
@@ -624,8 +624,8 @@ class Engine3D implements EngineHandle {
     // keep digits inside the visible width on portrait phones
     const visH = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.zoom;
     const visW = visH * this.camera.aspect;
-    const dw = Math.min(14, visW * 0.94);
-    this.digitPlane.scale.set(dw / 14, dw / 14, 1);
+    const dw = Math.min(13.2, visW * 0.9);
+    this.digitPlane.scale.set(dw / 13.2, dw / 13.2, 1);
     this.digitPlane.position.y = this.camera.aspect < 0.8 ? -1.7 : -2.35;
   }
 
