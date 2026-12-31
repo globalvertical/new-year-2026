@@ -256,8 +256,8 @@ const particleVert = /* glsl */ `
     if (uMirror > 0.5) {
       // reflected copy: ripple distortion grows with depth below waterline
       float depth = clamp((${WATER_Y.toFixed(1)} - p.y) * 0.12, 0.0, 1.0);
-      p.x += sin(p.y * 2.6 + uTime * 1.7 + p.z * 1.3) * 0.14 * depth;
-      vAlpha *= 0.40 * (1.0 - depth * 0.5);
+      p.x += sin(p.y * 3.4 + uTime * 2.1 + p.z * 1.3) * 0.20 * depth;
+      vAlpha *= 0.72 * (1.0 - depth * 0.45);
     }
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float dist = max(1.0, -mv.z);
@@ -303,7 +303,7 @@ const trailVert = /* glsl */ `
     if (uMirror > 0.5) {
       float depth = clamp((${WATER_Y.toFixed(1)} - p.y) * 0.12, 0.0, 1.0);
       p.x += sin(p.y * 2.6 + uTime * 1.7) * 0.14 * depth;
-      vAlpha *= 0.26;
+      vAlpha *= 0.55 * (1.0 - depth * 0.4);
     }
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
@@ -717,7 +717,7 @@ class Engine3D implements EngineHandle {
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       let x = -20;
       while (x < c.width) {
-        const bw = 34 + rnd() * 96;
+        const bw = 26 + rnd() * 72;
         const bh = 36 + rnd() * hMax;
         const top = c.height - bh;
         g.fillStyle = fill;
@@ -736,13 +736,13 @@ class Engine3D implements EngineHandle {
         for (let wy = top + 9; wy < c.height - 7; wy += 10) {
           for (let wx = x + 5; wx < x + bw - 5; wx += 9) {
             const r = rnd();
-            if (r < 0.15) {
+            if (r < 0.26) {
               const warm = rnd();
               g.fillStyle = warm < 0.72
                 ? `rgba(255,${190 + Math.floor(rnd() * 40)},${110 + Math.floor(rnd() * 50)},${winAlpha})`
                 : `rgba(185,212,255,${winAlpha * 0.9})`;
-              g.fillRect(wx, wy, 3, 4.4);
-            } else if (r < 0.2) {
+              g.fillRect(wx, wy, 3.4, 5);
+            } else if (r < 0.32) {
               g.fillStyle = 'rgba(120,140,190,0.10)';
               g.fillRect(wx, wy, 3, 4.4);
             }
@@ -756,15 +756,15 @@ class Engine3D implements EngineHandle {
       return tex;
     };
     const far = new THREE.Mesh(
-      new THREE.PlaneGeometry(110, 8.6),
-      new THREE.MeshBasicMaterial({ map: skyline(1234, '#101830', 0.5, 185), transparent: true, depthWrite: false, opacity: 0.85 }),
+      new THREE.PlaneGeometry(112, 9.4),
+      new THREE.MeshBasicMaterial({ map: skyline(1234, '#131c38', 0.75, 215), transparent: true, depthWrite: false, opacity: 0.85 }),
     );
     far.position.set(-4, WATER_Y + 2.4, -24);
     far.renderOrder = 0;
     this.scene.add(far);
     const near = new THREE.Mesh(
-      new THREE.PlaneGeometry(92, 7.0),
-      new THREE.MeshBasicMaterial({ map: skyline(42, '#05070f', 0.92, 160), transparent: true, depthWrite: false }),
+      new THREE.PlaneGeometry(94, 7.8),
+      new THREE.MeshBasicMaterial({ map: skyline(42, '#070a16', 1.0, 195), transparent: true, depthWrite: false }),
     );
     near.position.set(0, WATER_Y + 1.75, -18);
     near.renderOrder = 0;
@@ -821,7 +821,7 @@ class Engine3D implements EngineHandle {
             float sparkle = step(0.72, noise(vec2(vWorld.x * 14.0, vWorld.z * 26.0 - uTime * 3.0)));
             col += uBurstColors[i] * streak * (0.22 + sparkle * 0.55) * fade;
           }
-          float alpha = mix(0.88, 1.0, vUv.y);
+          float alpha = mix(0.62, 0.94, vUv.y);
           gl_FragColor = vec4(col, alpha);
         }`,
     });
