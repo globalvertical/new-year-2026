@@ -20,8 +20,9 @@ export const SHELL_TYPES: ShellType[] = [
 
 export interface EngineOptions {
   reducedMotion: boolean;
-  onExplode?: (size: number, pan: number) => void;
-  onLaunch?: (size: number) => void;
+  /** depth01: 0 = near/foreground, 1 = far background (sound delay/muffle). */
+  onExplode?: (size: number, pan: number, depth01: number) => void;
+  onLaunch?: (size: number, depth01: number, riseSeconds: number) => void;
   onFatal?: (reason: string) => void;
   force2d?: boolean;
 }
@@ -116,7 +117,7 @@ class Fallback2D implements EngineHandle {
   launchAt(nx: number, ny: number, charge = 0): void {
     const w = this.canvas.width, h = this.canvas.height;
     this.rockets.push({ x: nx * w, y: h * 0.92, vy: -h * rand(0.55, 0.7), ty: ny * h, charge });
-    this.opts.onLaunch?.(0.7 + charge);
+    this.opts.onLaunch?.(0.7 + charge, 0.35, 1.0);
   }
   burstAt(nx: number, ny: number, charge = 0): void {
     this.explode(nx * this.canvas.width, ny * this.canvas.height, charge);
@@ -138,7 +139,7 @@ class Fallback2D implements EngineHandle {
         size: rand(1, 2.4), grav: this.canvas.height * 0.055,
       });
     }
-    this.opts.onExplode?.(0.7 + charge, (x / this.canvas.width) * 2 - 1);
+    this.opts.onExplode?.(0.7 + charge, (x / this.canvas.width) * 2 - 1, 0.35);
   }
 
   private frame(t: number): void {
@@ -922,7 +923,8 @@ class Engine3D implements EngineHandle {
       color: color ?? pick(PALETTES),
       wobble: rand(0, Math.PI * 2), age: 0,
     });
-    this.opts.onLaunch?.(0.65 + charge * 0.7);
+    const depth01 = Math.min(1, Math.max(0, (2.2 - (z ?? -1)) / 9.7));
+    this.opts.onLaunch?.(0.65 + charge * 0.7, depth01, Math.min(1.6, (vy / 5.2) * 0.88));
   }
 
   private explode(
@@ -1089,7 +1091,8 @@ class Engine3D implements EngineHandle {
     this.flashes.push({ light, life: 0, max: 0.55, peak });
     this.noteBurstForWater(x, y, color, Math.min(1.4, scale));
     const { w } = this.viewSize();
-    this.opts.onExplode?.(0.65 + charge * 0.8, THREE.MathUtils.clamp(x / (w / 2), -1, 1));
+    this.opts.onExplode?.(0.65 + charge * 0.8, THREE.MathUtils.clamp(x / (w / 2), -1, 1),
+      Math.min(1, Math.max(0, (2.2 - z) / 9.7)));
   }
 
 
