@@ -173,9 +173,19 @@ class Fallback2D implements EngineHandle {
         const n = 2 + Math.floor(Math.random() * 3);
         for (let i = 0; i < n; i++) this.launchAt(0.08 + (0.84 * i) / Math.max(1, n - 1) + rand(-0.04, 0.04), rand(0.14, 0.5), rand(0.5, 1.2));
       } else {
-        this.launchRandom(rand(0.55, 0.9));
+        // choreographed phrase, not random spam: solo / pair / curtain
+        const phrase = Math.floor(Math.random() * 3);
+        if (phrase === 0) this.launchAt(rand(0.35, 0.65), rand(0.2, 0.32), 0.9);
+        else if (phrase === 1) {
+          this.launchAt(0.28, 0.38, 0.45);
+          window.setTimeout(() => !this.disposed && this.launchAt(0.72, 0.24, 0.95), 1100);
+        } else {
+          this.launchAt(0.2, 0.3, 0.75);
+          window.setTimeout(() => !this.disposed && this.launchAt(0.5, 0.22, 0.95), 550);
+          window.setTimeout(() => !this.disposed && this.launchAt(0.8, 0.3, 0.75), 1100);
+        }
       }
-      this.nextAmbient = t + (finale ? rand(420, 800) : this.ambient === 'celebration' ? rand(1800, 3800) : rand(3000, 6000));
+      this.nextAmbient = t + (finale ? rand(420, 800) : this.ambient === 'celebration' ? rand(4200, 6500) : rand(6500, 9500));
     }
 
     this.rockets = this.rockets.filter((r) => {
@@ -378,7 +388,11 @@ class Engine3D implements EngineHandle {
   private camX = 0; private camY = 0;
   private zoom = 22; private zoomTarget = 22;
   private ambient: AmbientMode = 'sparse';
-  private nextAmbient = 1200;
+  private nextAmbient = 900;
+  private ambientQueue: Array<{
+    at: number; x: number; y: number; charge: number;
+    type: ShellType; z: number; color: [number, number, number];
+  }> = [];
   private showEvents: ShowEvent[] = [];
   private showIdx = 0;
   private showStartElapsed = 0;
@@ -895,6 +909,7 @@ class Engine3D implements EngineHandle {
   private launchTo(
     x: number, targetY: number, charge: number,
     type?: ShellType, z?: number, startXOverride?: number,
+    color?: [number, number, number],
   ): void {
     const startX = startXOverride ?? x + rand(-1.6, 1.6);
     const dy = targetY - (WATER_Y + 0.3);
@@ -904,7 +919,7 @@ class Engine3D implements EngineHandle {
       vx: (x - startX) * 0.55, vy,
       targetY, charge,
       type: type ?? pick(SHELL_TYPES),
-      color: pick(PALETTES),
+      color: color ?? pick(PALETTES),
       wobble: rand(0, Math.PI * 2), age: 0,
     });
     this.opts.onLaunch?.(0.65 + charge * 0.7);
@@ -1077,6 +1092,72 @@ class Engine3D implements EngineHandle {
     this.opts.onExplode?.(0.65 + charge * 0.8, THREE.MathUtils.clamp(x / (w / 2), -1, 1));
   }
 
+
+  /**
+   * Ambient director: the page performs on its own like a real fireworks
+   * show — phrases with rhythm, far/mid/near layers, size contrast and
+   * deliberate pauses — never random particle spam. Same launch/burst
+   * physics as tap-to-fire.
+   */
+  private scheduleAmbientPhrase(): void {
+    const { w } = this.viewSize();
+    const span = Math.min(w, 36);
+    const X = (f: number) => f * span;
+    const gold = PALETTES[0], ivory = PALETTES[1], silver = PALETTES[2];
+    const deepGold = PALETTES[3], copper = PALETTES[4], emerald = PALETTES[5];
+    const sapphire = PALETTES[6];
+    const jewel = pick([copper, emerald, sapphire]);
+    const now = this.elapsed;
+    const q = this.ambientQueue;
+    const add = (dt: number, x: number, y: number, charge: number,
+      type: ShellType, z: number, color: [number, number, number]) =>
+      q.push({ at: now + dt, x, y, charge, type, z, color });
+    const celebration = this.ambient === 'celebration';
+    const phrase = Math.floor(Math.random() * (celebration ? 6 : 5));
+    let duration = 3;
+    switch (phrase) {
+      case 0: // solo statement, far and high, then silence
+        add(0, X(rand(-0.18, 0.18)), rand(4.6, 6.4), 0.95, pick(['chrysanthemum', 'peony-core'] as ShellType[]), -6.5, gold);
+        duration = 3.4;
+        break;
+      case 1: // call and answer: near small, far large
+        add(0, X(-0.30), 3.4, 0.45, 'peony', 1.6, jewel);
+        add(1.15, X(0.26), 5.6, 1.0, 'peony-core', -5.5, ivory);
+        duration = 3.8;
+        break;
+      case 2: // golden curtain: willow + brocade staggered across the sky
+        add(0, X(-0.34), 5.2, 0.85, 'willow', -4.5, gold);
+        add(0.55, X(0.02), 6.0, 1.0, 'brocade', -6, deepGold);
+        add(1.1, X(0.36), 5.0, 0.8, 'willow', -3.5, gold);
+        duration = 5.2;
+        break;
+      case 3: // crescendo trio rising left to right, then a ring punctuation
+        add(0, X(-0.36), 3.2, 0.4, 'crackle', 0.5, silver);
+        add(0.7, X(-0.05), 4.4, 0.65, 'peony', -2.5, jewel);
+        add(1.4, X(0.28), 5.8, 0.95, 'chrysanthemum', -5, gold);
+        add(2.3, X(0.05), 6.4, 0.7, 'ring', -6.5, ivory);
+        duration = 5.4;
+        break;
+      case 4: // intimate pair low over the water, reflections carry it
+        add(0, X(-0.16), 2.6, 0.5, 'palm', 1.8, deepGold);
+        add(0.9, X(0.18), 3.1, 0.55, 'crossette', 0.8, jewel);
+        duration = 4.2;
+        break;
+      default: // celebration volley: layered fan with a double-core crown
+        for (let i = 0; i < 5; i++) {
+          add(i * 0.22, X(-0.4 + i * 0.2), 4.2 + (i % 2) * 1.1, 0.7,
+            pick(['peony', 'crackle', 'peony-core'] as ShellType[]),
+            i % 2 ? -5.5 : -1.5, i % 2 ? gold : jewel);
+        }
+        add(1.5, 0, 6.6, 1.15, 'double-core', -6, ivory);
+        duration = 5.6;
+    }
+    q.sort((a, b) => a.at - b.at);
+    // breathing room after each phrase — restraint is what reads expensive
+    const pause = celebration ? rand(1.6, 3.2) : rand(2.8, 5.5);
+    this.nextAmbient = performance.now() + (duration + pause) * 1000;
+  }
+
   /* ---------------- controls ---------------- */
   setAmbient(mode: AmbientMode): void {
     if (mode === 'finale' && this.ambient !== 'finale') this.startFinale();
@@ -1231,18 +1312,20 @@ class Engine3D implements EngineHandle {
       }
     }
 
-    // ambient scheduler
-    if (!this.opts.reducedMotion && this.ambient !== 'off' && t >= this.nextAmbient) {
-      if (this.ambient === 'finale') {
-        this.nextAmbient = t + 120; // scheduler runs below every frame anyway
-      } else if (this.ambient === 'final-ten') {
-        this.nextAmbient = t + 900; // App drives one-per-second launches
-      } else if (this.ambient === 'celebration') {
-        this.launchRandom(rand(0.6, 1.1));
-        this.nextAmbient = t + rand(1900, 3900);
-      } else {
-        this.launchRandom(rand(0.62, 1.0));
-        this.nextAmbient = t + rand(2400, 4800);
+    // ambient director scheduler (choreographed phrases, see above)
+    if (!this.opts.reducedMotion && this.ambient !== 'off') {
+      while (this.ambientQueue.length && this.ambientQueue[0].at <= this.elapsed) {
+        const e = this.ambientQueue.shift()!;
+        this.launchTo(e.x, e.y, e.charge, e.type, e.z, undefined, e.color);
+      }
+      if (t >= this.nextAmbient) {
+        if (this.ambient === 'finale') {
+          this.nextAmbient = t + 120;
+        } else if (this.ambient === 'final-ten') {
+          this.nextAmbient = t + 900; // App drives one-per-second launches
+        } else {
+          this.scheduleAmbientPhrase();
+        }
       }
     }
 
