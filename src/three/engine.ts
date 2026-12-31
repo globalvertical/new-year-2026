@@ -459,8 +459,8 @@ class Engine3D implements EngineHandle {
     points.renderOrder = 6;
     this.scene.add(points);
     const mirror = new THREE.Points(this.pGeo, this.pMirrorMat);
-    mirror.scale.y = -1;
-    mirror.position.y = WATER_Y * 2;
+    mirror.scale.y = -0.68;
+    mirror.position.y = WATER_Y * 1.68;
     mirror.frustumCulled = false;
     mirror.renderOrder = 3;
     this.scene.add(mirror);
@@ -487,8 +487,8 @@ class Engine3D implements EngineHandle {
     trails.renderOrder = 5;
     this.scene.add(trails);
     const trailsMirror = new THREE.LineSegments(this.tGeo, this.tMirrorMat);
-    trailsMirror.scale.y = -1;
-    trailsMirror.position.y = WATER_Y * 2;
+    trailsMirror.scale.y = -0.68;
+    trailsMirror.position.y = WATER_Y * 1.68;
     trailsMirror.frustumCulled = false;
     trailsMirror.renderOrder = 3;
     this.scene.add(trailsMirror);
@@ -717,11 +717,22 @@ class Engine3D implements EngineHandle {
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       let x = -20;
       while (x < c.width) {
-        const bw = 26 + rnd() * 72;
-        const bh = 36 + rnd() * hMax;
+        const bw = 18 + Math.pow(rnd(),1.6) * 110;
+        const bh = 28 + Math.pow(rnd(),1.35) * hMax;
         const top = c.height - bh;
         g.fillStyle = fill;
         g.fillRect(x, top, bw, bh);
+        // irregular roofline: stepped setbacks / sloped caps
+        const steps = Math.floor(rnd() * 3);
+        for (let sIdx = 0; sIdx < steps; sIdx++) {
+          const sw = bw * (0.25 + rnd() * 0.5);
+          g.fillRect(x + rnd() * (bw - sw), top - 4 - rnd() * 14, sw, 6 + rnd() * 12);
+        }
+        if (rnd() < 0.22) {
+          g.beginPath();
+          g.moveTo(x, top); g.lineTo(x + bw / 2, top - 10 - rnd() * 22); g.lineTo(x + bw, top);
+          g.closePath(); g.fill();
+        }
         // rooftop details: parapet, antenna, water tower, beacon
         if (rnd() < 0.5) g.fillRect(x + bw * 0.2, top - 5, bw * 0.6, 5);
         if (rnd() < 0.3) {
@@ -733,15 +744,15 @@ class Engine3D implements EngineHandle {
             g.fillStyle = fill;
           }
         }
-        for (let wy = top + 9; wy < c.height - 7; wy += 10) {
-          for (let wx = x + 5; wx < x + bw - 5; wx += 9) {
+        for (let wy = top + 8; wy < c.height - 6; wy += 7 + rnd() * 5) {
+          for (let wx = x + 4; wx < x + bw - 4; wx += 6 + rnd() * 5) {
             const r = rnd();
             if (r < 0.26) {
               const warm = rnd();
               g.fillStyle = warm < 0.72
                 ? `rgba(255,${190 + Math.floor(rnd() * 40)},${110 + Math.floor(rnd() * 50)},${winAlpha})`
                 : `rgba(185,212,255,${winAlpha * 0.9})`;
-              g.fillRect(wx, wy, 3.4, 5);
+              g.globalAlpha = 0.35 + rnd() * 0.65; g.fillRect(wx, wy, 1.6 + rnd() * 2.6, 2.4 + rnd() * 3.6); g.globalAlpha = 1;
             } else if (r < 0.32) {
               g.fillStyle = 'rgba(120,140,190,0.10)';
               g.fillRect(wx, wy, 3, 4.4);
