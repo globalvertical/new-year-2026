@@ -24,7 +24,6 @@ export default function App() {
   const [ready, setReady] = useState(false);
   const [is3d, setIs3d] = useState(true);
   const [force2d, setForce2d] = useState(false);
-  const [soundOn, setSoundOn] = useState(false);
   const [toast, setToast] = useState('');
   const [aim, setAim] = useState({ x: 0.5, y: 0.42, visible: false });
   const [charge, setCharge] = useState(0);
@@ -335,6 +334,7 @@ export default function App() {
   }, []);
 
   const onPointerDown = (e: React.PointerEvent) => {
+    ensureAudio();
     if ((e.target as HTMLElement).closest('button')) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width;
@@ -405,25 +405,21 @@ export default function App() {
     }
   };
 
-  const toggleSound = useCallback(async () => {
+  // Ambient firework sound is part of the scene, not a setting: no sound
+  // UI anywhere. Browsers require a user gesture, so the first tap/click
+  // (which also launches a firework) quietly starts the audio context;
+  // from then on launches, bursts and crackle sound with the picture.
+  const ensureAudio = useCallback(() => {
+    if (soundOnRef.current) return;
     if (!audioRef.current) audioRef.current = new FireworkAudio();
-    if (soundOn) {
-      audioRef.current.disable();
-      setSoundOn(false);
-      soundOnRef.current = false;
-    } else {
-      const ok = await audioRef.current.enable();
-      setSoundOn(ok);
-      soundOnRef.current = ok;
-      if (!ok) showToast('当前浏览器无法开启声音，已保持静音');
-    }
-  }, [soundOn, showToast]);
+    void audioRef.current.enable().then((ok) => { soundOnRef.current = ok; });
+  }, []);
 
   const share = useCallback(async () => {
     const url = window.location.href;
     const data = {
-      title: `${target.oldYear} 跨年 · 迎新`,
-      text: `距离 ${target.newYear} 年还剩一点时间，一起来迎新。`,
+      title: `距离 ${target.newYear} 年还剩`,
+      text: `距离 ${target.newYear} 年还剩一点时间，一起来跨年看烟花。`,
       url,
     };
     try {
@@ -448,14 +444,13 @@ export default function App() {
       if (e.repeat) return;
       if (e.code === 'Space') {
         e.preventDefault();
+        ensureAudio();
         engineRef.current?.launchRandom(0.8);
-      } else if (e.key === 'm' || e.key === 'M') {
-        void toggleSound();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleSound]);
+  }, [ensureAudio]);
 
   const srCountdown = celebration
     ? `${target.newYear} 新年快乐`
@@ -475,7 +470,7 @@ export default function App() {
       <div ref={canvasHostRef} className="canvas-host" />
 
       <div className={`loader ${ready ? 'loader--done' : ''}`} aria-hidden={ready}>
-        <div className="loader-mark">{target.oldYear} · 迎新</div>
+        <div className="loader-mark">距离 {target.newYear} 年还剩</div>
         <div className="loader-line"><span /></div>
       </div>
 
@@ -484,9 +479,6 @@ export default function App() {
           {target.oldYear} NEW YEAR&apos;S EVE · {target.oldYear} 跨年
         </div>
         <nav className={`controls ${showActive ? 'controls--dim' : ''}`} aria-label="页面控制">
-          <button type="button" onClick={() => void toggleSound()} aria-pressed={soundOn} aria-label={soundOn ? '关闭声音' : '开启声音'}>
-            {soundOn ? '声音 开' : '声音 关'}
-          </button>
           <button type="button" onClick={() => void share()} aria-label="分享这个页面">
             分享
           </button>
@@ -515,9 +507,8 @@ export default function App() {
           </>
         ) : phase === 'fireworks' ? null : (
           <>
-            <h1 className="title">迎新</h1>
-            <p className="subtitle">THE LAST NIGHT OF {target.oldYear}</p>
-            <p className="count-prefix">距离 {target.newYear} 年还剩</p>
+            <h1 className="count-title">距离 {target.newYear} 年还剩</h1>
+            <p className="subtitle">THE LAST NIGHT OF {target.oldYear} · BEIJING TIME</p>
           </>
         )}
         {!is3d && !celebration && (
