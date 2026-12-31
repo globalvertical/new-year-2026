@@ -643,7 +643,7 @@ class Engine3D implements EngineHandle {
         }
         void main(){
           vec3 top = vec3(0.012, 0.016, 0.035);
-          vec3 mid = vec3(0.043, 0.071, 0.141);
+          vec3 mid = vec3(0.026, 0.042, 0.088);
           vec3 low = vec3(0.020, 0.024, 0.047);
           vec3 col = mix(low, mid, smoothstep(0.0, 0.45, vUv.y));
           col = mix(col, top, smoothstep(0.45, 1.0, vUv.y));
@@ -654,7 +654,7 @@ class Engine3D implements EngineHandle {
           float n2 = noise(vUv * vec2(3.0, 2.0) + 7.3);
           col += vec3(0.55, 0.42, 0.22) * smoothstep(0.62, 0.98, n2) * 0.05;
           // horizon warmth (city glow)
-          col += vec3(0.34, 0.22, 0.09) * pow(1.0 - vUv.y, 6.0) * 0.6;
+          col += vec3(0.34, 0.22, 0.09) * pow(1.0 - vUv.y, 6.0) * 0.38;
           col += vec3(0.10, 0.12, 0.20) * pow(1.0 - vUv.y, 3.0) * 0.35;
           // moon: small bright disc with a wide silver halo, upper right
           vec2 mp = (vUv - vec2(0.80, 0.82)) * vec2(1.9, 1.0);
@@ -1267,12 +1267,13 @@ class Engine3D implements EngineHandle {
       grad.addColorStop(0.55, '#b08d4f');
       grad.addColorStop(0.72, '#f0dcab');
       grad.addColorStop(1, '#8a6d3b');
-      g.shadowColor = 'rgba(214,179,106,0.55)';
-      g.shadowBlur = 34;
+      g.shadowColor = 'rgba(0,0,0,0.85)';
+      g.shadowBlur = 26;
+      g.shadowOffsetY = 4;
       g.fillStyle = grad;
       g.fillText(text, c.width / 2, 168 + yOff);
       g.shadowBlur = 0;
-      g.strokeStyle = 'rgba(245,235,221,0.35)';
+      g.strokeStyle = 'rgba(20,14,4,0.55)';
       g.lineWidth = 1;
       g.strokeText(text, c.width / 2, 168 + yOff);
       g.restore();
