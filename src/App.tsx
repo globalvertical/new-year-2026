@@ -25,7 +25,7 @@ export default function App() {
   const [is3d, setIs3d] = useState(true);
   const [force2d, setForce2d] = useState(false);
   const [, setToast] = useState('');
-  const [aim, setAim] = useState({ x: 0.5, y: 0.42, visible: false });
+  const dustAtRef = useRef(0);
   const [charge, setCharge] = useState(0);
   const reducedMotion = useMemo(
     () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
@@ -345,8 +345,8 @@ export default function App() {
       return;
     }
     pressRef.current = { x: nx, y: ny, t: performance.now(), moved: false, charging: false };
-    setAim({ x: nx, y: ny, visible: true });
     engineRef.current?.setAim(nx, ny);
+    engineRef.current?.stardust(nx, ny, 2.2); // meteor landing glow
     const started = performance.now();
     const loop = () => {
       const held = performance.now() - started;
@@ -373,8 +373,12 @@ export default function App() {
       pinchRef.current = d;
       return;
     }
-    setAim({ x: nx, y: ny, visible: true });
     engineRef.current?.setAim(nx, ny);
+    const nowDust = performance.now();
+    if (nowDust - dustAtRef.current > 46) {
+      dustAtRef.current = nowDust;
+      engineRef.current?.stardust(nx, ny, 1);
+    }
     const press = pressRef.current;
     if (press && Math.hypot(nx - press.x, ny - press.y) > 0.035) press.moved = true;
   };
@@ -481,18 +485,6 @@ export default function App() {
           {finalSeconds}
         </div>
       )}
-
-      <div
-        className={`reticle ${aim.visible ? 'reticle--visible' : ''}`}
-        style={{
-          left: `${aim.x * 100}%`,
-          top: `${aim.y * 100}%`,
-          background: `conic-gradient(rgba(214,179,106,0.9) ${charge * 360}deg, rgba(245,235,221,0.14) 0deg)`,
-        }}
-        aria-hidden="true"
-      >
-        <span />
-      </div>
 
     </main>
   );
