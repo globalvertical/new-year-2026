@@ -539,3 +539,28 @@ button.primary {
 
 .stage button { cursor: pointer; }
 .reticle { display: none !important; }
+
+/* ---------- luxury typography ---------- */
+.count-title {
+  font-weight: 500;
+  font-size: clamp(30px, 4.6vw, 58px);
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  background: linear-gradient(180deg, #fdf3d8 0%, #e6c98c 45%, #a9854c 72%, #e9d3a0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+.hero { top: calc(env(safe-area-inset-top, 0px) + 13dvh); }
+.title--celebration {
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  background: linear-gradient(180deg, #fdf3d8 0%, #e6c98c 45%, #a9854c 72%, #e9d3a0 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@media (max-width: 560px) {
+  .count-title { font-size: clamp(26px, 7.6vw, 38px); letter-spacing: 0.22em; text-indent: 0.22em; }
+  .hero { top: calc(env(safe-area-inset-top, 0px) + 15dvh); }
+}
