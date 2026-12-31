@@ -346,7 +346,7 @@ class Engine3D implements EngineHandle {
   private pSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES), 1);
   private pMat: THREE.ShaderMaterial;
   private readonly mobile = isMobileDevice();
-  private readonly brightness = isMobileDevice() ? 0.42 : 0.72;
+  private readonly brightness = isMobileDevice() ? 0.42 : 1.0;
 
   // trail segments pool
   private tCount = 0;
@@ -412,7 +412,7 @@ class Engine3D implements EngineHandle {
       stencil: false, depth: true,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = this.mobile ? 0.68 : 0.86;
+    this.renderer.toneMappingExposure = this.mobile ? 0.68 : 1.02;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
@@ -552,10 +552,10 @@ class Engine3D implements EngineHandle {
       // Long-exposure frame feedback: stars paint luminous ribbons instead
       // of dotted particle trails — the single biggest realism lever.
       this.afterimage = new AfterimagePass(
-        this.mobile ? 0.30 : this.opts.reducedMotion ? 0.35 : this.q === 'high' ? 0.60 : 0.42,
+        this.mobile ? 0.30 : this.opts.reducedMotion ? 0.35 : this.q === 'high' ? 0.68 : 0.52,
       );
       this.composer.addPass(this.afterimage);
-      this.bloom = new UnrealBloomPass(size, this.mobile ? 0.10 : this.q === 'high' ? 0.34 : 0.16, 0.4, 0.78);
+      this.bloom = new UnrealBloomPass(size, this.mobile ? 0.10 : this.q === 'high' ? 0.52 : 0.30, 0.45, 0.72);
       this.composer.addPass(this.bloom);
       const grain = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
@@ -577,7 +577,7 @@ class Engine3D implements EngineHandle {
       this.composer.addPass(grain);
       this.composer.addPass(new OutputPass());
     } else if (this.bloom) {
-      this.bloom.strength = this.mobile ? 0.10 : this.q === 'high' ? 0.34 : 0.16;
+      this.bloom.strength = this.mobile ? 0.10 : this.q === 'high' ? 0.52 : 0.30;
     }
     this.resize();
   }
@@ -760,7 +760,7 @@ class Engine3D implements EngineHandle {
       new THREE.PlaneGeometry(94, 7.8),
       new THREE.MeshBasicMaterial({
         map: (near.material as THREE.MeshBasicMaterial).map,
-        transparent: true, depthWrite: false, opacity: 0.05,
+        transparent: true, depthWrite: false, opacity: 0.16,
       }),
     );
     cityReflection.scale.y = -0.55;
@@ -793,14 +793,14 @@ class Engine3D implements EngineHandle {
                      mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), f.x), f.y);
         }
         void main(){
-          vec3 deep = vec3(0.016, 0.022, 0.045);
-          vec3 sheen = vec3(0.028, 0.04, 0.07);
+          vec3 deep = vec3(0.030, 0.045, 0.085);
+          vec3 sheen = vec3(0.055, 0.075, 0.13);
           vec3 col = mix(sheen, deep, smoothstep(0.0, 1.0, vUv.y));
           float ripple = noise(vec2(vWorld.x * 1.6, vWorld.z * 3.2 - uTime * 0.35));
-          col += vec3(0.06, 0.07, 0.10) * smoothstep(0.62, 0.95, ripple) * 0.35;
+          col += vec3(0.10, 0.12, 0.17) * smoothstep(0.55, 0.95, ripple) * 0.8;
           // calm dark water: no firework reflection, only faint ripple sheen
-          col += vec3(0.10, 0.08, 0.04) * smoothstep(0.78, 0.98, ripple) * 0.05;
-          float alpha = mix(0.62, 0.94, vUv.y);
+          col += vec3(0.16, 0.12, 0.05) * smoothstep(0.72, 0.98, ripple) * 0.35;
+          float alpha = mix(0.78, 0.97, vUv.y);
           gl_FragColor = vec4(col, alpha);
         }`,
     });
@@ -903,8 +903,8 @@ class Engine3D implements EngineHandle {
     x: number, y: number, z: number, charge: number,
     type: ShellType, color: [number, number, number],
   ): void {
-    const scale = (0.75 + charge * 0.85 + rand(-0.08, 0.14)) * (this.mobile ? 0.68 : 0.9);
-    const budget = this.mobile ? 0.20 : this.q === 'high' ? 0.70 : this.q === 'medium' ? 0.34 : 0.22;
+    const scale = (0.75 + charge * 0.85 + rand(-0.08, 0.14)) * (this.mobile ? 0.68 : 1.12);
+    const budget = this.mobile ? 0.20 : this.q === 'high' ? 1.0 : this.q === 'medium' ? 0.55 : 0.32;
     const white: [number, number, number] = [1, 0.97, 0.9];
     const sphere = (
       n: number, speed: number, life: [number, number], size: number,
@@ -1051,13 +1051,13 @@ class Engine3D implements EngineHandle {
     sphere(Math.floor(14 * budget), 1.1 * scale, [0.3, 0.55], 3.0, white, 2.2, 0.2, 0);
     this.spawn(x, y, z, 0, 0, 0,
       [color[0] * 0.6 + 0.4, color[1] * 0.6 + 0.38, color[2] * 0.6 + 0.34],
-      0.22, (this.mobile ? 5.5 : 8.5) * scale, 3.0, 0, 0); // small break flash, never a flashbang
+      0.22, (this.mobile ? 5.5 : 11) * scale, 3.0, 0, 0); // small break flash, never a flashbang
     const smokeN = this.q === 'low' ? 3 : 7;
     for (let i = 0; i < smokeN; i++) this.spawnSmoke(x, y, z - 0.5, color, charge > 0.6);
     const light = this.flashPool.find((l) => l.intensity <= 0.01) ?? this.flashPool[0];
     light.position.set(x, y, z + 3);
     light.color.setRGB(color[0], color[1], color[2]);
-    const peak = this.mobile ? 26 * scale : this.opts.reducedMotion ? 30 : 70 * scale;
+    const peak = this.mobile ? 26 * scale : this.opts.reducedMotion ? 30 : 110 * scale;
     light.intensity = peak;
     this.flashes = this.flashes.filter((f) => f.light !== light);
     this.flashes.push({ light, life: 0, max: 0.55, peak });
@@ -1084,7 +1084,7 @@ class Engine3D implements EngineHandle {
     const jewel = pick([copper, emerald, sapphire]);
     const now = this.elapsed;
     const q = this.ambientQueue;
-    const chargeScale = this.mobile ? 0.42 : this.q === 'high' ? 0.85 : 0.62;
+    const chargeScale = this.mobile ? 0.42 : this.q === 'high' ? 1.05 : 0.8;
     const add = (dt: number, x: number, y: number, charge: number,
       type: ShellType, z: number, color: [number, number, number]) =>
       q.push({ at: now + dt, x, y, charge: charge * chargeScale, type, z, color });
@@ -1130,7 +1130,7 @@ class Engine3D implements EngineHandle {
     }
     q.sort((a, b) => a.at - b.at);
     // breathing room after each phrase — restraint is what reads expensive
-    const pause = this.mobile ? (celebration ? rand(9.0, 14.0) : rand(15.0, 23.0)) : celebration ? rand(5.0, 8.0) : this.q === 'high' ? rand(5.0, 8.5) : rand(10.0, 16.0);
+    const pause = this.mobile ? (celebration ? rand(9.0, 14.0) : rand(15.0, 23.0)) : celebration ? rand(5.0, 8.0) : this.q === 'high' ? rand(3.5, 6.5) : rand(6.0, 10.0);
     this.nextAmbient = performance.now() + (duration + pause) * 1000;
   }
 
