@@ -509,3 +509,24 @@ button.primary {
   .title { font-size: clamp(44px, 13dvh, 76px); }
   .count-prefix { margin-top: 12px; }
 }
+
+/* ---------- main copy: 距离2027年还剩 ---------- */
+.count-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(34px, 6.4vw, 72px);
+  letter-spacing: 0.22em;
+  text-indent: 0.22em;
+  line-height: 1.25;
+  background: linear-gradient(180deg, #fff6e0 0%, #ecd49c 42%, #b08d4f 68%, #f0dcab 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 34px rgba(214, 179, 106, 0.30));
+}
+.hero { top: calc(env(safe-area-inset-top, 0px) + 12dvh); }
+@media (max-width: 560px) {
+  .count-title { font-size: clamp(30px, 9.2vw, 44px); letter-spacing: 0.14em; text-indent: 0.14em; }
+  .hero { top: calc(env(safe-area-inset-top, 0px) + 14dvh); }
+}
