@@ -35,6 +35,7 @@ export interface EngineHandle {
   launchRandom(size?: number): void;
   setAmbient(mode: AmbientMode): void;
   setAim(nx: number, ny: number): void;
+  stardust(nx: number, ny: number, strength?: number): void;
   setZoom(delta: number): void;
   setCountdownText(main: string, labels: string): void;
   prewarm(): void;
@@ -108,7 +109,8 @@ class Fallback2D implements EngineHandle {
     this.ambient = mode;
     if (mode === 'finale') this.finaleUntil = performance.now() + 40_000;
   }
-  setAim(): void { /* DOM reticle handles feedback */ }
+  setAim(): void { /* parallax only */ }
+  stardust(): void { /* 2D fallback: burst glow is the feedback */ }
   setZoom(): void { /* no-op in 2D */ }
   setCountdownText(): void { /* DOM countdown is shown in fallback mode */ }
   prewarm(): void { /* nothing to compile in 2D */ }
@@ -1228,6 +1230,19 @@ class Engine3D implements EngineHandle {
   setAim(nx: number, ny: number): void {
     this.aimX = (nx - 0.5) * 2;
     this.aimY = (0.5 - ny) * 2;
+  }
+  /** Meteor stardust: a few falling motes of light trailing the pointer. */
+  stardust(nx: number, ny: number, strength = 1): void {
+    const { x, y } = this.toWorld(nx, ny);
+    const n = Math.round(3 * strength);
+    for (let i = 0; i < n; i++) {
+      this.spawn(
+        x + rand(-0.14, 0.14), y + rand(-0.1, 0.14), rand(0.5, 2),
+        rand(-0.35, 0.1), rand(-1.15, -0.45), 0,
+        Math.random() < 0.7 ? [1, 0.84, 0.52] : [0.92, 0.95, 1],
+        rand(0.55, 1.15), rand(0.85, 1.5), 1.1, 0.55, 8,
+      );
+    }
   }
   setZoom(delta: number): void {
     this.zoomTarget = THREE.MathUtils.clamp(this.zoomTarget + delta, 17.5, 26);
