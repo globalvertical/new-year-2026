@@ -1,0 +1,26 @@
+name = "new-year-2026-backend"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "production"
+SHOW_TARGET_AT = "2027-01-01T00:00:00+08:00"
+FINAL_COUNTDOWN_SECONDS = "15"
+GREETING_DELAY_MS = "800"
+FINALE_DURATION_MS = "38000"
+CUE_SHEET_VERSION = "finale-40s-v1"
+ALLOWED_ORIGINS = "https://globalvertical.github.io,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173"
+
+[[durable_objects.bindings]]
+name = "SHOW_ROOM"
+class_name = "ShowRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ShowRoom"]
+
+# Secrets (never commit values; set via GitHub Actions secrets / wrangler secret):
+#   CLOUDFLARE_API_TOKEN   - CI only, "Edit Cloudflare Workers" template token
+#   CLOUDFLARE_ACCOUNT_ID  - CI only
+#   TEST_CLOCK_KEY         - optional Worker secret for protected test clock
