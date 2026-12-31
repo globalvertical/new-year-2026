@@ -119,9 +119,9 @@ export class FireworkAudio {
   }
 
   /**
-   * Mortar thump + rising whistle, timed to the shell's actual climb:
-   * pitch sweeps up over `riseSeconds` and dies at the apex, exactly
-   * where the burst then sounds. Far launches arrive later and duller.
+   * Mortar thump + low propellant jet, timed to the shell's actual climb
+   * and fading by the apex, exactly where the burst then sounds.
+   * No whistle. Far launches arrive later and duller.
    */
   launch(size = 1, depth01 = 0.35, riseSeconds = 1.0): void {
     if (!this.enabled || !this.ctx || !this.master) return;
@@ -141,35 +141,25 @@ export class FireworkAudio {
     if (this.convolver) tg.connect(this.convolver);
     thump.start(t);
     thump.stop(t + 0.35);
-    // whistle: breathy band-passed noise + faint sine core, rising
+    // ascent: only a low, soft jet of propellant gas — no whistle, no
+    // electronic sweep. Real shells are nearly silent going up; the
+    // drama is the break. Gentle low-passed noise that fades with height.
     const rise = Math.max(0.45, riseSeconds);
     const noise = ctx.createBufferSource();
     noise.buffer = this.noiseBuffer(rise + 0.2);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 7;
-    bp.frequency.setValueAtTime(750 + Math.random() * 250, t);
-    bp.frequency.exponentialRampToValueAtTime(2300 + Math.random() * 600, t + rise);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, t);
+    lp.frequency.exponentialRampToValueAtTime(240, t + rise);
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0, t);
-    ng.gain.linearRampToValueAtTime(0.05 * vol, t + rise * 0.35);
-    ng.gain.linearRampToValueAtTime(0.028 * vol, t + rise * 0.85);
+    ng.gain.linearRampToValueAtTime(0.055 * vol, t + 0.12);
+    ng.gain.exponentialRampToValueAtTime(0.012 * vol, t + rise * 0.8);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + rise + 0.05);
-    noise.connect(bp).connect(ng).connect(this.master);
+    noise.connect(lp).connect(ng).connect(this.master);
     if (this.convolver) ng.connect(this.convolver);
     noise.start(t);
     noise.stop(t + rise + 0.15);
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(680 + Math.random() * 200, t);
-    osc.frequency.exponentialRampToValueAtTime(1950 + Math.random() * 450, t + rise);
-    const og = ctx.createGain();
-    og.gain.setValueAtTime(0, t);
-    og.gain.linearRampToValueAtTime(0.016 * vol, t + rise * 0.4);
-    og.gain.exponentialRampToValueAtTime(0.0001, t + rise + 0.03);
-    osc.connect(og).connect(this.master);
-    osc.start(t);
-    osc.stop(t + rise + 0.1);
   }
 
   /**
