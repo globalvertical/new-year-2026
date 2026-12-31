@@ -1113,9 +1113,10 @@ class Engine3D implements EngineHandle {
     const jewel = pick([copper, emerald, sapphire]);
     const now = this.elapsed;
     const q = this.ambientQueue;
+    const chargeScale = this.q === 'high' ? 1 : 0.72;
     const add = (dt: number, x: number, y: number, charge: number,
       type: ShellType, z: number, color: [number, number, number]) =>
-      q.push({ at: now + dt, x, y, charge, type, z, color });
+      q.push({ at: now + dt, x, y, charge: charge * chargeScale, type, z, color });
     const celebration = this.ambient === 'celebration';
     const phrase = Math.floor(Math.random() * (celebration ? 6 : 5));
     let duration = 3;
@@ -1158,7 +1159,7 @@ class Engine3D implements EngineHandle {
     }
     q.sort((a, b) => a.at - b.at);
     // breathing room after each phrase — restraint is what reads expensive
-    const pause = celebration ? rand(2.2, 4.0) : this.q === 'high' ? rand(2.8, 5.5) : rand(4.5, 7.5);
+    const pause = celebration ? rand(3.0, 5.0) : this.q === 'high' ? rand(3.5, 6.5) : rand(8.0, 13.0);
     this.nextAmbient = performance.now() + (duration + pause) * 1000;
   }
 
@@ -1503,15 +1504,15 @@ class Engine3D implements EngineHandle {
         );
       }
       // velocity-aligned trail segment (subset, to respect budget)
-      const trailMod = this.q === 'high' ? 1 : this.q === 'medium' ? 2 : 4;
+      const trailMod = this.q === 'low' ? 3 : 1;
       if ((flag & 8) && i % trailMod === 0) {
         const speed = Math.hypot(this.pVel[i3], this.pVel[i3 + 1]);
         if (speed > 1.1) {
           this.spawnTrail(
-            prevX - this.pVel[i3] * 0.10, prevY - this.pVel[i3 + 1] * 0.10, prevZ,
+            prevX - this.pVel[i3] * 0.14, prevY - this.pVel[i3 + 1] * 0.14, prevZ,
             this.pPos[i3], this.pPos[i3 + 1], this.pPos[i3 + 2],
             [this.pBase[i3], this.pBase[i3 + 1], this.pBase[i3 + 2]],
-            0.5 * (1 - ratio * 0.7), 0.6,
+            0.36 * (1 - ratio * 0.7), 0.95,
           );
         }
       }
@@ -1531,7 +1532,7 @@ class Engine3D implements EngineHandle {
       }
       const hdr = 1.02 - ratio * 0.38;
       col[i3] = r * hdr; col[i3 + 1] = g * hdr; col[i3 + 2] = b * hdr;
-      let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.15);
+      let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.25) * 0.88;
       a *= 0.84 + 0.16 * Math.sin(this.elapsed * (5 + (this.pSeed[i] % 7)) + this.pSeed[i] * 9);
       if (flag & 1) {
         // strobe / crackle flicker, kept below photosensitivity risk rates
@@ -1542,7 +1543,7 @@ class Engine3D implements EngineHandle {
         a *= Math.sin(this.elapsed * 11 + this.pSeed[i] * 13) > -0.25 ? 1.15 : 0.18;
       }
       alpha[i] = a;
-      size[i] = this.pSize[i] * 1.45 * (1 - ratio * 0.35);
+      size[i] = this.pSize[i] * 1.22 * (1 - ratio * 0.35);
       i++;
     }
     this.pGeo.setDrawRange(0, this.pCount);
