@@ -16,15 +16,15 @@ export default function App() {
   const clockRef = useRef<ServerClock | null>(null);
   const [show, setShow] = useState<ShowState | null>(null);
   const showRef = useRef<ShowState | null>(null);
-  const [onlineCount, setOnlineCount] = useState(0);
-  const [conn, setConn] = useState<'connecting' | 'connected' | 'origin' | 'device'>('connecting');
-  const [showActive, setShowActive] = useState(false);
+  const [, setOnlineCount] = useState(0);
+  const [, setConn] = useState<'connecting' | 'connected' | 'origin' | 'device'>('connecting');
+  const [, setShowActive] = useState(false);
   const soundOnRef = useRef(false);
   const finaleStartedRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [is3d, setIs3d] = useState(true);
   const [force2d, setForce2d] = useState(false);
-  const [toast, setToast] = useState('');
+  const [, setToast] = useState('');
   const [aim, setAim] = useState({ x: 0.5, y: 0.42, visible: false });
   const [charge, setCharge] = useState(0);
   const reducedMotion = useMemo(
@@ -316,10 +316,7 @@ export default function App() {
     ? String(target.newYear)
     : `${pad(state.days)} : ${pad(state.hours)} : ${pad(state.minutes)} : ${pad(state.seconds)}`;
   useEffect(() => {
-    engineRef.current?.setCountdownText(
-      digitMain,
-      celebration ? 'HAPPY NEW YEAR' : '天 · 时 · 分 · 秒（北京时间）',
-    );
+    engineRef.current?.setCountdownText(digitMain, '');
   }, [digitMain, celebration, ready, is3d]);
 
   /* ---------- pointer / touch / keyboard ---------- */
@@ -415,30 +412,6 @@ export default function App() {
     void audioRef.current.enable().then((ok) => { soundOnRef.current = ok; });
   }, []);
 
-  const share = useCallback(async () => {
-    const url = window.location.href;
-    const data = {
-      title: `距离 ${target.newYear} 年还剩`,
-      text: `距离 ${target.newYear} 年还剩一点时间，一起来跨年看烟花。`,
-      url,
-    };
-    try {
-      if (navigator.share) {
-        await navigator.share(data);
-        return;
-      }
-      throw new Error('no-share');
-    } catch (err) {
-      if ((err as Error).name === 'AbortError') return;
-      try {
-        await navigator.clipboard.writeText(url);
-        showToast('链接已复制，去分享给想一起跨年的人吧');
-      } catch {
-        showToast(url);
-      }
-    }
-  }, [showToast, target.newYear, target.oldYear]);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
@@ -470,20 +443,8 @@ export default function App() {
       <div ref={canvasHostRef} className="canvas-host" />
 
       <div className={`loader ${ready ? 'loader--done' : ''}`} aria-hidden={ready}>
-        <div className="loader-mark">距离 {target.newYear} 年还剩</div>
         <div className="loader-line"><span /></div>
       </div>
-
-      <header className="topbar">
-        <div className="brand">
-          {target.oldYear} NEW YEAR&apos;S EVE · {target.oldYear} 跨年
-        </div>
-        <nav className={`controls ${showActive ? 'controls--dim' : ''}`} aria-label="页面控制">
-          <button type="button" onClick={() => void share()} aria-label="分享这个页面">
-            分享
-          </button>
-        </nav>
-      </header>
 
       <section className="hero" aria-label="跨年倒计时">
         {phase === 'greeting' || phase === 'afterglow' ? (
@@ -501,20 +462,15 @@ export default function App() {
               ))}
               {!revealInstant && <span className="type-cursor" aria-hidden="true" />}
             </h1>
-            <p className={`subtitle subtitle--finale ${revealInstant ? 'subtitle--instant' : ''}`}>
-              {target.newYear} · HAPPY NEW YEAR
-            </p>
           </>
         ) : phase === 'fireworks' ? null : (
           <>
             <h1 className="count-title">距离 {target.newYear} 年还剩</h1>
-            <p className="subtitle">THE LAST NIGHT OF {target.oldYear} · BEIJING TIME</p>
           </>
         )}
         {!is3d && !celebration && (
           <div className="dom-digits" aria-hidden="true">
             {pad(state.days)} : {pad(state.hours)} : {pad(state.minutes)} : {pad(state.seconds)}
-            <span>天 · 时 · 分 · 秒（北京时间）</span>
           </div>
         )}
         <p className="sr-only" role="timer" aria-label={srCountdown}>{srCountdown}</p>
@@ -538,19 +494,6 @@ export default function App() {
         <span />
       </div>
 
-      <footer className="footer">
-        <p className={`hint ${showActive ? 'hint--dim' : ''}`}>
-          {showActive ? '新年快乐' : '点击或轻触夜空放烟花 · 按住蓄力，松开绽放更大的礼花'}
-        </p>
-        <p className="fineprint">
-          北京时间 · Asia/Shanghai · {conn === 'connected' ? '已与服务器同步' : conn === 'origin' ? '已与站点服务器校时' : conn === 'device' ? '设备时间 · 后台重试同步' : '同步中'}
-          {onlineCount > 0 && <> · 此刻 {onlineCount} 人与你一起跨年</>}
-          <span aria-hidden="true"> · </span>
-          光敏提示：烟花含闪烁光效，如感不适请减少动态效果或离开页面
-        </p>
-      </footer>
-
-      {toast && <div className="toast" role="status">{toast}</div>}
     </main>
   );
 }
