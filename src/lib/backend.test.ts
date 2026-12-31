@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ServerClock, phaseAt, wsUrl, type ShowState } from './backend';
+import { ServerClock, fallbackShowState, phaseAt, sampleOriginDateHeader, wsUrl, type ShowState } from './backend';
 
 const T0 = Date.parse('2027-01-01T00:00:00+08:00');
 const state: ShowState = {
@@ -51,5 +51,35 @@ describe('ServerClock sampling', () => {
     const blocked = (async () => { throw new Error('down'); }) as typeof fetch;
     expect(await clock.sample('https://backend.example', blocked, 2)).toBe(false);
     expect(clock.calibrated).toBe(false);
+  });
+});
+
+describe('mobile sync fallbacks', () => {
+  it('fallback state keeps a real remaining countdown and correct phases', () => {
+    const fb = fallbackShowState(T0 - 5 * 3600_000, T0);
+    expect(fb.targetAt).toBe(T0);
+    expect(phaseAt(T0 - 5 * 3600_000, fb)).toBe('waiting');
+    expect(phaseAt(T0 - 10_000, fb)).toBe('final_countdown');
+    expect(phaseAt(T0, fb)).toBe('fireworks');
+    expect(phaseAt(T0 + 800, fb)).toBe('greeting');
+  });
+
+  it('same-origin Date header calibrates when workers.dev is unreachable', async () => {
+    const clock = new ServerClock();
+    clock.anchor(Date.now() - 60_000); // device clock a minute slow
+    const serverNow = Date.now();
+    const fake = (async () =>
+      new Response('ok', { headers: { date: new Date(serverNow).toUTCString() } })) as typeof fetch;
+    expect(await sampleOriginDateHeader(clock, 'https://example.github.io/new-year-2026/', fake, 2)).toBe(true);
+    expect(Math.abs(clock.now() - serverNow)).toBeLessThan(1500);
+  });
+
+  it('origin fallback failure leaves the device-anchored clock running', async () => {
+    const clock = new ServerClock();
+    const anchored = Date.now();
+    clock.anchor(anchored);
+    const blocked = (async () => { throw new Error('down'); }) as typeof fetch;
+    expect(await sampleOriginDateHeader(clock, 'https://example.github.io/', blocked, 1)).toBe(false);
+    expect(Math.abs(clock.now() - anchored)).toBeLessThan(1000);
   });
 });
