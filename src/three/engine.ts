@@ -138,7 +138,7 @@ class Fallback2D implements EngineHandle {
   private explode(x: number, y: number, charge: number): void {
     const n = Math.floor(90 + charge * 140);
     const hue = pick([42, 36, 12, 330, 200, 265]);
-    const speed = this.canvas.height * (0.16 + charge * 0.12);
+    const speed = this.canvas.height * (0.20 + charge * 0.14);
     for (let i = 0; i < n && this.particles.length < 6500; i++) {
       const a = Math.random() * Math.PI * 2;
       const v = speed * Math.pow(Math.random(), 0.4);
@@ -184,9 +184,9 @@ class Fallback2D implements EngineHandle {
         for (let i = 0; i < n; i++) this.launchAt(0.08 + (0.84 * i) / Math.max(1, n - 1) + rand(-0.04, 0.04), rand(0.14, 0.5), rand(0.5, 1.2));
       } else {
         // one modest shell at a time, long breathing room (anti-flashbang)
-        this.launchAt(rand(0.3, 0.7), rand(0.2, 0.34), rand(0.15, 0.4));
+        this.launchAt(rand(0.25, 0.75), rand(0.18, 0.36), rand(0.5, 1.0));
       }
-      this.nextAmbient = t + (finale ? rand(900, 1400) : this.ambient === 'celebration' ? rand(7000, 10000) : rand(13000, 19000));
+      this.nextAmbient = t + (finale ? rand(900, 1400) : this.ambient === 'celebration' ? rand(7000, 10000) : rand(7000, 11000));
     }
 
     this.rockets = this.rockets.filter((r) => {
@@ -532,7 +532,7 @@ class Engine3D implements EngineHandle {
   quality(): Quality { return this.q; }
 
   private particleCap(): number {
-    return this.mobile ? 5200 : this.q === 'high' ? 26000 : this.q === 'medium' ? 9000 : 4500;
+    return this.mobile ? 9000 : this.q === 'high' ? 26000 : this.q === 'medium' ? 9000 : 4500;
   }
 
   private applyQuality(force = false): void {
@@ -903,8 +903,8 @@ class Engine3D implements EngineHandle {
     x: number, y: number, z: number, charge: number,
     type: ShellType, color: [number, number, number],
   ): void {
-    const scale = (0.75 + charge * 0.85 + rand(-0.08, 0.14)) * (this.mobile ? 0.68 : 1.12);
-    const budget = this.mobile ? 0.20 : this.q === 'high' ? 1.0 : this.q === 'medium' ? 0.55 : 0.32;
+    const scale = (0.75 + charge * 0.85 + rand(-0.08, 0.14)) * (this.mobile ? 1.05 : 1.12); // mobile: full-size bursts, only light is dimmed
+    const budget = this.mobile ? 0.55 : this.q === 'high' ? 1.0 : this.q === 'medium' ? 0.55 : 0.32;
     const white: [number, number, number] = [1, 0.97, 0.9];
     const sphere = (
       n: number, speed: number, life: [number, number], size: number,
@@ -1084,12 +1084,12 @@ class Engine3D implements EngineHandle {
     const jewel = pick([copper, emerald, sapphire]);
     const now = this.elapsed;
     const q = this.ambientQueue;
-    const chargeScale = this.mobile ? 0.42 : this.q === 'high' ? 1.05 : 0.8;
+    const chargeScale = this.mobile ? 1.0 : this.q === 'high' ? 1.05 : 0.8;
     const add = (dt: number, x: number, y: number, charge: number,
       type: ShellType, z: number, color: [number, number, number]) =>
       q.push({ at: now + dt, x, y, charge: charge * chargeScale, type, z, color });
     const celebration = this.ambient === 'celebration';
-    const phrase = this.mobile ? Math.floor(Math.random() * 2) : Math.floor(Math.random() * (celebration ? 6 : 5));
+    const phrase = this.mobile ? Math.floor(Math.random() * (celebration ? 6 : 5)) : Math.floor(Math.random() * (celebration ? 6 : 5));
     let duration = 3;
     switch (phrase) {
       case 0: // solo statement, far and high, then silence
@@ -1130,7 +1130,7 @@ class Engine3D implements EngineHandle {
     }
     q.sort((a, b) => a.at - b.at);
     // breathing room after each phrase — restraint is what reads expensive
-    const pause = this.mobile ? (celebration ? rand(9.0, 14.0) : rand(15.0, 23.0)) : celebration ? rand(5.0, 8.0) : this.q === 'high' ? rand(3.5, 6.5) : rand(6.0, 10.0);
+    const pause = this.mobile ? (celebration ? rand(6.0, 9.0) : rand(7.0, 11.0)) : celebration ? rand(5.0, 8.0) : this.q === 'high' ? rand(3.5, 6.5) : rand(6.0, 10.0);
     this.nextAmbient = performance.now() + (duration + pause) * 1000;
   }
 
@@ -1166,7 +1166,7 @@ class Engine3D implements EngineHandle {
     const x = (e.x - 0.5) * Math.min(w, 44);
     const y = (0.5 - e.y) * h + 0.4;
     const z = e.layer === 'far' ? -7.5 : e.layer === 'near' ? 2.2 : -2.5;
-    const scaleCharge = e.charge * (this.mobile ? 0.5 : this.camera.aspect < 0.85 ? 0.8 : 0.9);
+    const scaleCharge = e.charge * (this.mobile ? 0.9 : this.camera.aspect < 0.85 ? 0.8 : 0.9);
     if (!this.opts.reducedMotion && (e.at < 1 || (e.at >= 26 && e.at < 33))) {
       this.shake = Math.max(this.shake, 0.055);
     }
