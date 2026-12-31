@@ -276,11 +276,11 @@ const particleFrag = /* glsl */ `
     // photographic star: white-hot core, coloured corona, wide soft halo,
     // faint horizontal anamorphic streak — no hard-edged dots.
     float core = exp(-d * d * 14.0);
-    float corona = exp(-d * d * 3.2) * 0.55;
-    float halo = exp(-d * 2.6) * 0.16;
-    float streak = exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 3.4) * 0.30;
+    float corona = exp(-d * d * 3.2) * 0.38;
+    float halo = exp(-d * 2.6) * 0.09;
+    float streak = exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 3.4) * 0.16;
     vec3 col = vColor * (corona + halo + streak)
-             + mix(vColor, vec3(1.0, 0.98, 0.94), 0.75) * core * 2.6;
+             + mix(vColor, vec3(1.0, 0.98, 0.94), 0.7) * core * 1.45;
     col = mix(col, vec3(0.05, 0.07, 0.13), vFog * 0.72);
     float a = clamp(core + corona + halo + streak, 0.0, 1.0) * vAlpha * (1.0 - vFog * 0.45);
     if (a < 0.003) discard;
@@ -422,7 +422,7 @@ class Engine3D implements EngineHandle {
       stencil: false, depth: true,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.22;
+    this.renderer.toneMappingExposure = 1.02;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
@@ -557,7 +557,7 @@ class Engine3D implements EngineHandle {
   quality(): Quality { return this.q; }
 
   private particleCap(): number {
-    return this.q === 'high' ? 42000 : this.q === 'medium' ? 16000 : 5500;
+    return this.q === 'high' ? 38000 : this.q === 'medium' ? 10500 : 4500;
   }
 
   private applyQuality(force = false): void {
@@ -577,10 +577,10 @@ class Engine3D implements EngineHandle {
       // Long-exposure frame feedback: stars paint luminous ribbons instead
       // of dotted particle trails — the single biggest realism lever.
       this.afterimage = new AfterimagePass(
-        this.opts.reducedMotion ? 0.62 : this.q === 'high' ? 0.86 : 0.82,
+        this.opts.reducedMotion ? 0.5 : this.q === 'high' ? 0.76 : 0.62,
       );
       this.composer.addPass(this.afterimage);
-      this.bloom = new UnrealBloomPass(size, this.q === 'high' ? 1.05 : 0.8, 0.9, 0.32);
+      this.bloom = new UnrealBloomPass(size, this.q === 'high' ? 0.72 : 0.42, 0.55, 0.58);
       this.composer.addPass(this.bloom);
       const grain = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
@@ -590,6 +590,7 @@ class Engine3D implements EngineHandle {
           float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
           void main(){
             vec4 c = texture2D(tDiffuse, vUv);
+            c.rgb = c.rgb / (1.0 + max(c.rgb - 0.85, 0.0) * 0.9); // soft highlight roll-off
             float d = distance(vUv, vec2(0.5, 0.46));
             c.rgb *= smoothstep(0.95, 0.42, d) * 0.38 + 0.62; // vignette
             c.rgb += (hash(vUv * vec2(1920.0,1080.0) + fract(uTime)) - 0.5) * 0.028; // film grain
@@ -601,7 +602,7 @@ class Engine3D implements EngineHandle {
       this.composer.addPass(grain);
       this.composer.addPass(new OutputPass());
     } else if (this.bloom) {
-      this.bloom.strength = this.q === 'high' ? 1.05 : 0.8;
+      this.bloom.strength = this.q === 'high' ? 0.72 : 0.42;
     }
     this.resize();
   }
@@ -932,7 +933,7 @@ class Engine3D implements EngineHandle {
     type: ShellType, color: [number, number, number],
   ): void {
     const scale = 0.75 + charge * 0.85 + rand(-0.08, 0.14);
-    const budget = this.q === 'high' ? 1 : this.q === 'medium' ? 0.55 : 0.34;
+    const budget = this.q === 'high' ? 0.92 : this.q === 'medium' ? 0.42 : 0.28;
     const white: [number, number, number] = [1, 0.97, 0.9];
     const sphere = (
       n: number, speed: number, life: [number, number], size: number,
@@ -1079,7 +1080,7 @@ class Engine3D implements EngineHandle {
     sphere(Math.floor(26 * budget), 1.1 * scale, [0.35, 0.7], 4.2, white, 2.2, 0.2, 0);
     this.spawn(x, y, z, 0, 0, 0,
       [color[0] * 0.6 + 0.4, color[1] * 0.6 + 0.38, color[2] * 0.6 + 0.34],
-      0.42, 30 * scale, 3.0, 0, 0); // soft break flash, decays like a photograph
+      0.3, 15 * scale, 3.0, 0, 0); // soft break flash, decays like a photograph
     const smokeN = this.q === 'low' ? 3 : 7;
     for (let i = 0; i < smokeN; i++) this.spawnSmoke(x, y, z - 0.5, color, charge > 0.6);
     const light = this.flashPool.find((l) => l.intensity <= 0.01) ?? this.flashPool[0];
@@ -1157,7 +1158,7 @@ class Engine3D implements EngineHandle {
     }
     q.sort((a, b) => a.at - b.at);
     // breathing room after each phrase — restraint is what reads expensive
-    const pause = celebration ? rand(1.6, 3.2) : rand(2.8, 5.5);
+    const pause = celebration ? rand(2.2, 4.0) : this.q === 'high' ? rand(2.8, 5.5) : rand(4.5, 7.5);
     this.nextAmbient = performance.now() + (duration + pause) * 1000;
   }
 
@@ -1528,7 +1529,7 @@ class Engine3D implements EngineHandle {
         g += (0.42 - g) * k * 0.7;
         b += (0.12 - b) * k * 0.7;
       }
-      const hdr = 1.35 - ratio * 0.55;
+      const hdr = 1.02 - ratio * 0.38;
       col[i3] = r * hdr; col[i3 + 1] = g * hdr; col[i3 + 2] = b * hdr;
       let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.15);
       a *= 0.84 + 0.16 * Math.sin(this.elapsed * (5 + (this.pSeed[i] % 7)) + this.pSeed[i] * 9);
@@ -1541,7 +1542,7 @@ class Engine3D implements EngineHandle {
         a *= Math.sin(this.elapsed * 11 + this.pSeed[i] * 13) > -0.25 ? 1.15 : 0.18;
       }
       alpha[i] = a;
-      size[i] = this.pSize[i] * 1.85 * (1 - ratio * 0.35);
+      size[i] = this.pSize[i] * 1.45 * (1 - ratio * 0.35);
       i++;
     }
     this.pGeo.setDrawRange(0, this.pCount);
