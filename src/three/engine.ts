@@ -218,8 +218,8 @@ class Fallback2D implements EngineHandle {
       // water reflection
       const ry = h * 0.86 + (h * 0.86 - p.y) * 0.35;
       if (ry < h) {
-        ctx.fillStyle = `hsla(${p.hue}, 90%, 55%, ${a * 0.28})`;
-        ctx.fillRect(p.x + Math.sin(p.y * 0.05 + t * 0.002) * 3, ry, p.size * 2.2, 1.4);
+        ctx.fillStyle = `hsla(${p.hue}, 95%, 62%, ${a * 0.55})`;
+        ctx.fillRect(p.x + Math.sin(p.y * 0.05 + t * 0.002) * 3, ry, p.size * 3.2, 2.2);
       }
       return true;
     });
@@ -272,14 +272,14 @@ const particleVert = /* glsl */ `
       float above = vNdc.y - uWaterNdcY;
       if (above < -0.01) { vAlpha = 0.0; } // already below water: no reflection
       float depth = clamp(above * 1.15, 0.0, 1.0);
-      float reflY = uWaterNdcY - above * 0.46;
-      float ripple = sin(reflY * 90.0 + uTime * 2.6 + vNdc.x * 14.0) * 0.006
+      float reflY = uWaterNdcY - above * 0.60;
+      float ripple = sin(reflY * 90.0 + uTime * 2.6 + vNdc.x * 14.0) * 0.004
                    + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
       float reflX = vNdc.x + ripple * (0.35 + depth);
       clip.xy = vec2(reflX, reflY) * clip.w;
       vNdc = vec2(reflX, reflY);
-      vAlpha *= 0.88 * (1.0 - depth * 0.38);
-      gl_PointSize *= 0.92;
+      vAlpha *= 1.30 * (1.0 - depth * 0.22);
+      gl_PointSize *= 1.30;
     }
     gl_Position = clip;
   }
@@ -309,8 +309,8 @@ const particleFrag = /* glsl */ `
       // water surface breakup: horizontal ripple bands shatter the
       // reflected shape into shimmering fragments, never a solid copy
       float band = sin(vNdc.y * 260.0 + sin(vNdc.x * 46.0 + uTime * 1.9) * 2.4 + uTime * 3.2);
-      a *= 0.58 + 0.42 * smoothstep(-1.0, 0.35, band);
-      col *= vec3(0.82, 0.88, 1.02); // water cools the reflection
+      a *= 0.78 + 0.22 * smoothstep(-1.0, 0.35, band);
+      col *= vec3(1.25, 1.32, 1.55); // bright enough to read as the burst mirrored in water
     }
     if (a < 0.003) discard;
     gl_FragColor = vec4(col, a);
@@ -333,11 +333,11 @@ const trailVert = /* glsl */ `
       float above = ndc.y - uWaterNdcY;
       if (above < -0.01) vAlpha = 0.0;
       float depth = clamp(above * 1.15, 0.0, 1.0);
-      float reflY = uWaterNdcY - above * 0.46;
-      float ripple = sin(reflY * 90.0 + uTime * 2.6 + ndc.x * 14.0) * 0.006
+      float reflY = uWaterNdcY - above * 0.60;
+      float ripple = sin(reflY * 90.0 + uTime * 2.6 + ndc.x * 14.0) * 0.004
                    + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
       clip.xy = vec2(ndc.x + ripple * (0.35 + depth), reflY) * clip.w;
-      vAlpha *= 0.72 * (1.0 - depth * 0.38);
+      vAlpha *= 1.05 * (1.0 - depth * 0.22);
     }
     gl_Position = clip;
   }
@@ -484,7 +484,7 @@ class Engine3D implements EngineHandle {
       uniforms: {
         uScale: { value: 300 }, uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 },
       },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, depthTest: !mirror, blending: THREE.AdditiveBlending,
     });
     this.pMat = mkParticleMat(false);
     this.pMirrorMat = mkParticleMat(true);
@@ -494,7 +494,7 @@ class Engine3D implements EngineHandle {
     this.scene.add(points);
     const mirror = new THREE.Points(this.pGeo, this.pMirrorMat);
     mirror.frustumCulled = false;
-    mirror.renderOrder = 3;
+    mirror.renderOrder = 8;
     this.scene.add(mirror);
 
     // trails
@@ -510,7 +510,7 @@ class Engine3D implements EngineHandle {
     const mkTrailMat = (mirror: boolean) => new THREE.ShaderMaterial({
       vertexShader: trailVert, fragmentShader: trailFrag,
       uniforms: { uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, depthTest: !mirror, blending: THREE.AdditiveBlending,
     });
     this.tMat = mkTrailMat(false);
     this.tMirrorMat = mkTrailMat(true);
@@ -520,7 +520,7 @@ class Engine3D implements EngineHandle {
     this.scene.add(trails);
     const trailsMirror = new THREE.LineSegments(this.tGeo, this.tMirrorMat);
     trailsMirror.frustumCulled = false;
-    trailsMirror.renderOrder = 3;
+    trailsMirror.renderOrder = 7;
     this.scene.add(trailsMirror);
 
     // smoke
