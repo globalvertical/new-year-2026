@@ -211,7 +211,7 @@ export class FireworkAudio {
     clp.type = 'lowpass';
     clp.frequency.value = 900 + 5200 * muffle;
     const cg0 = ctx.createGain();
-    cg0.gain.setValueAtTime(0.34 * vol * muffle, t);
+    cg0.gain.setValueAtTime(0.42 * vol * muffle, t);
     cg0.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
     crack.connect(chp).connect(clp).connect(cg0).connect(out);
     crack.start(t);
@@ -226,7 +226,7 @@ export class FireworkAudio {
     lp.frequency.exponentialRampToValueAtTime(55, t + 1.5);
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.0001, t);
-    ng.gain.exponentialRampToValueAtTime(0.52 * vol, t + 0.018);
+    ng.gain.exponentialRampToValueAtTime(0.72 * vol, t + 0.018);
     ng.gain.exponentialRampToValueAtTime(0.16 * vol, t + 0.45);
     ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.9);
     noise.connect(lp).connect(ng).connect(out);
@@ -239,7 +239,7 @@ export class FireworkAudio {
     sub.frequency.setValueAtTime(98 - depth01 * 22, t);
     sub.frequency.exponentialRampToValueAtTime(34, t + 0.8);
     const sg = ctx.createGain();
-    sg.gain.setValueAtTime(0.46 * vol, t);
+    sg.gain.setValueAtTime(0.62 * vol, t);
     sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.95);
     sub.connect(sg).connect(out);
     sub.start(t);
