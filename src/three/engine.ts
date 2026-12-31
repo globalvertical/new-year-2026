@@ -720,8 +720,12 @@ class Engine3D implements EngineHandle {
         const bw = 18 + Math.pow(rnd(),1.6) * 110;
         const bh = 28 + Math.pow(rnd(),1.35) * hMax;
         const top = c.height - bh;
-        g.fillStyle = fill;
+        const bg = g.createLinearGradient(0, top, 0, c.height);
+        bg.addColorStop(0, fill);
+        bg.addColorStop(1, '#1a2340');
+        g.fillStyle = bg;
         g.fillRect(x, top, bw, bh);
+        g.fillStyle = fill;
         // irregular roofline: stepped setbacks / sloped caps
         const steps = Math.floor(rnd() * 3);
         for (let sIdx = 0; sIdx < steps; sIdx++) {
@@ -780,6 +784,17 @@ class Engine3D implements EngineHandle {
     near.position.set(0, WATER_Y + 1.75, -18);
     near.renderOrder = 0;
     this.scene.add(near);
+    const cityReflection = new THREE.Mesh(
+      new THREE.PlaneGeometry(94, 7.8),
+      new THREE.MeshBasicMaterial({
+        map: (near.material as THREE.MeshBasicMaterial).map,
+        transparent: true, depthWrite: false, opacity: 0.16,
+      }),
+    );
+    cityReflection.scale.y = -0.55;
+    cityReflection.position.set(0, WATER_Y - 2.15, -17.5);
+    cityReflection.renderOrder = 2;
+    this.scene.add(cityReflection);
 
     // obsidian water: gradient + shimmering reflection streaks from recent bursts
     const burstUniforms: THREE.IUniform[] = [];
