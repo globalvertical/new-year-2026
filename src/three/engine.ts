@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { AfterimagePass } from 'three/addons/postprocessing/AfterimagePass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { buildShowTimeline, SHOW_DURATION, type ShowEvent } from './show';
@@ -145,10 +146,14 @@ class Fallback2D implements EngineHandle {
     this.last = t;
     const { ctx, canvas } = this;
     const w = canvas.width, h = canvas.height;
+    // long-exposure: translucent wash instead of a hard clear, so stars
+    // paint ribbons of light (matches the 3D afterimage look)
+    ctx.fillStyle = 'rgba(5,7,14,0.20)';
+    ctx.fillRect(0, 0, w, h);
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#05060b');
-    grad.addColorStop(0.55, '#0b1224');
-    grad.addColorStop(1, '#05060b');
+    grad.addColorStop(0, 'rgba(5,6,11,0.16)');
+    grad.addColorStop(0.55, 'rgba(11,18,36,0.10)');
+    grad.addColorStop(1, 'rgba(5,6,11,0.18)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
     // stars (deterministic pseudo-random field)
@@ -190,8 +195,13 @@ class Fallback2D implements EngineHandle {
       p.vx *= drag; p.vy = p.vy * drag + p.grav * dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
       const a = 1 - p.life / p.max;
-      ctx.fillStyle = `hsla(${p.hue}, 90%, ${55 + a * 30}%, ${a})`;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a + 0.4, 0, Math.PI * 2); ctx.fill();
+      const R = p.size * 5.2 * a + 1.2;
+      const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
+      glow.addColorStop(0, `hsla(${p.hue}, 100%, 92%, ${a})`);
+      glow.addColorStop(0.25, `hsla(${p.hue}, 95%, ${60 + a * 22}%, ${a * 0.75})`);
+      glow.addColorStop(1, `hsla(${p.hue}, 90%, 50%, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.fill();
       // water reflection
       const ry = h * 0.86 + (h * 0.86 - p.y) * 0.35;
       if (ry < h) {
@@ -225,6 +235,7 @@ const particleVert = /* glsl */ `
   uniform float uTime;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vFog;
   void main() {
     vColor = aColor;
     vAlpha = aAlpha;
@@ -233,24 +244,36 @@ const particleVert = /* glsl */ `
       // reflected copy: ripple distortion grows with depth below waterline
       float depth = clamp((${WATER_Y.toFixed(1)} - p.y) * 0.12, 0.0, 1.0);
       p.x += sin(p.y * 2.6 + uTime * 1.7 + p.z * 1.3) * 0.14 * depth;
-      vAlpha *= 0.34 * (1.0 - depth * 0.55);
+      vAlpha *= 0.40 * (1.0 - depth * 0.5);
     }
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = aSize * uScale / max(1.0, -mv.z);
+    float dist = max(1.0, -mv.z);
+    // aerial perspective: far shells dissolve into the night haze
+    vFog = smoothstep(24.0, 46.0, dist);
+    gl_PointSize = aSize * uScale / dist;
     gl_Position = projectionMatrix * mv;
   }
 `;
 const particleFrag = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vFog;
   void main() {
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv) * 2.0;
-    float core = smoothstep(1.0, 0.0, d);
-    float glow = pow(core, 2.4);
-    float a = glow * vAlpha;
+    if (d > 1.0) discard;
+    // photographic star: white-hot core, coloured corona, wide soft halo,
+    // faint horizontal anamorphic streak — no hard-edged dots.
+    float core = exp(-d * d * 14.0);
+    float corona = exp(-d * d * 3.2) * 0.55;
+    float halo = exp(-d * 2.6) * 0.16;
+    float streak = exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 3.4) * 0.30;
+    vec3 col = vColor * (corona + halo + streak)
+             + mix(vColor, vec3(1.0, 0.98, 0.94), 0.75) * core * 2.6;
+    col = mix(col, vec3(0.05, 0.07, 0.13), vFog * 0.72);
+    float a = clamp(core + corona + halo + streak, 0.0, 1.0) * vAlpha * (1.0 - vFog * 0.45);
     if (a < 0.003) discard;
-    gl_FragColor = vec4(vColor * (0.65 + glow * 1.5), a);
+    gl_FragColor = vec4(col, a);
   }
 `;
 const trailVert = /* glsl */ `
@@ -293,6 +316,7 @@ class Engine3D implements EngineHandle {
   private camera: THREE.PerspectiveCamera;
   private composer: EffectComposer | null = null;
   private bloom: UnrealBloomPass | null = null;
+  private afterimage: AfterimagePass | null = null;
   private raf = 0;
   private disposed = false;
   private last = performance.now();
@@ -383,7 +407,7 @@ class Engine3D implements EngineHandle {
       stencil: false, depth: true,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.22;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
@@ -466,7 +490,7 @@ class Engine3D implements EngineHandle {
     const smokeMat = new THREE.ShaderMaterial({
       vertexShader: particleVert,
       fragmentShader: /* glsl */ `
-        varying vec3 vColor; varying float vAlpha;
+        varying vec3 vColor; varying float vAlpha; varying float vFog;
         void main() {
           float d = length(gl_PointCoord - 0.5) * 2.0;
           float a = smoothstep(1.0, 0.15, d) * vAlpha;
@@ -529,12 +553,19 @@ class Engine3D implements EngineHandle {
     if (this.q === 'low') {
       this.composer = null;
       this.bloom = null;
+      this.afterimage = null;
     } else if (!this.composer) {
       const size = new THREE.Vector2();
       this.renderer.getSize(size);
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(size, this.q === 'high' ? 0.85 : 0.6, 0.75, 0.62);
+      // Long-exposure frame feedback: stars paint luminous ribbons instead
+      // of dotted particle trails — the single biggest realism lever.
+      this.afterimage = new AfterimagePass(
+        this.opts.reducedMotion ? 0.62 : this.q === 'high' ? 0.86 : 0.82,
+      );
+      this.composer.addPass(this.afterimage);
+      this.bloom = new UnrealBloomPass(size, this.q === 'high' ? 1.05 : 0.8, 0.9, 0.32);
       this.composer.addPass(this.bloom);
       const grain = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
@@ -555,7 +586,7 @@ class Engine3D implements EngineHandle {
       this.composer.addPass(grain);
       this.composer.addPass(new OutputPass());
     } else if (this.bloom) {
-      this.bloom.strength = this.q === 'high' ? 0.85 : 0.6;
+      this.bloom.strength = this.q === 'high' ? 1.05 : 0.8;
     }
     this.resize();
   }
@@ -606,8 +637,14 @@ class Engine3D implements EngineHandle {
           col += vec3(0.35, 0.30, 0.55) * n;
           float n2 = noise(vUv * vec2(3.0, 2.0) + 7.3);
           col += vec3(0.55, 0.42, 0.22) * smoothstep(0.62, 0.98, n2) * 0.05;
-          // horizon warmth
-          col += vec3(0.30, 0.20, 0.08) * pow(1.0 - vUv.y, 6.0) * 0.55;
+          // horizon warmth (city glow)
+          col += vec3(0.34, 0.22, 0.09) * pow(1.0 - vUv.y, 6.0) * 0.6;
+          col += vec3(0.10, 0.12, 0.20) * pow(1.0 - vUv.y, 3.0) * 0.35;
+          // moon: small bright disc with a wide silver halo, upper right
+          vec2 mp = (vUv - vec2(0.80, 0.82)) * vec2(1.9, 1.0);
+          float md = length(mp);
+          col += vec3(0.85, 0.90, 1.0) * exp(-md * md * 900.0) * 1.5;
+          col += vec3(0.45, 0.52, 0.72) * exp(-md * 7.0) * 0.16;
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -654,38 +691,66 @@ class Engine3D implements EngineHandle {
   }
 
   private buildCityAndWater(): void {
-    // distant city silhouette with lit windows (procedural canvas texture)
-    const c = document.createElement('canvas');
-    c.width = 2048; c.height = 256;
-    const g = c.getContext('2d')!;
-    g.clearRect(0, 0, c.width, c.height);
-    let x = 0;
-    let seed = 42;
-    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-    while (x < c.width) {
-      const bw = 40 + rnd() * 110;
-      const bh = 50 + rnd() * 170;
-      g.fillStyle = '#070a16';
-      g.fillRect(x, c.height - bh, bw, bh);
-      for (let wy = c.height - bh + 8; wy < c.height - 8; wy += 11) {
-        for (let wx = x + 6; wx < x + bw - 6; wx += 10) {
-          if (rnd() < 0.16) {
-            g.fillStyle = rnd() < 0.8 ? 'rgba(255,205,130,0.85)' : 'rgba(190,215,255,0.8)';
-            g.fillRect(wx, wy, 3.2, 4.6);
+    const skyline = (seedInit: number, fill: string, winAlpha: number, hMax: number) => {
+      const c = document.createElement('canvas');
+      c.width = 2048; c.height = 256;
+      const g = c.getContext('2d')!;
+      let seed = seedInit;
+      const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      let x = -20;
+      while (x < c.width) {
+        const bw = 34 + rnd() * 96;
+        const bh = 36 + rnd() * hMax;
+        const top = c.height - bh;
+        g.fillStyle = fill;
+        g.fillRect(x, top, bw, bh);
+        // rooftop details: parapet, antenna, water tower, beacon
+        if (rnd() < 0.5) g.fillRect(x + bw * 0.2, top - 5, bw * 0.6, 5);
+        if (rnd() < 0.3) {
+          const ax = x + bw * (0.3 + rnd() * 0.4);
+          g.fillRect(ax, top - 22 - rnd() * 18, 2, 24 + rnd() * 18);
+          if (rnd() < 0.6) {
+            g.fillStyle = 'rgba(255,90,70,0.9)';
+            g.beginPath(); g.arc(ax + 1, top - 24 - rnd() * 16, 2.2, 0, Math.PI * 2); g.fill();
+            g.fillStyle = fill;
           }
         }
+        for (let wy = top + 9; wy < c.height - 7; wy += 10) {
+          for (let wx = x + 5; wx < x + bw - 5; wx += 9) {
+            const r = rnd();
+            if (r < 0.15) {
+              const warm = rnd();
+              g.fillStyle = warm < 0.72
+                ? `rgba(255,${190 + Math.floor(rnd() * 40)},${110 + Math.floor(rnd() * 50)},${winAlpha})`
+                : `rgba(185,212,255,${winAlpha * 0.9})`;
+              g.fillRect(wx, wy, 3, 4.4);
+            } else if (r < 0.2) {
+              g.fillStyle = 'rgba(120,140,190,0.10)';
+              g.fillRect(wx, wy, 3, 4.4);
+            }
+          }
+        }
+        x += bw + rnd() * 10;
       }
-      x += bw + rnd() * 14;
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const city = new THREE.Mesh(
-      new THREE.PlaneGeometry(88, 7.2),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    };
+    const far = new THREE.Mesh(
+      new THREE.PlaneGeometry(110, 8.6),
+      new THREE.MeshBasicMaterial({ map: skyline(1234, '#101830', 0.5, 185), transparent: true, depthWrite: false, opacity: 0.85 }),
     );
-    city.position.set(0, WATER_Y + 1.9, -19);
-    city.renderOrder = 0;
-    this.scene.add(city);
+    far.position.set(-4, WATER_Y + 2.4, -24);
+    far.renderOrder = 0;
+    this.scene.add(far);
+    const near = new THREE.Mesh(
+      new THREE.PlaneGeometry(92, 7.0),
+      new THREE.MeshBasicMaterial({ map: skyline(42, '#05070f', 0.92, 160), transparent: true, depthWrite: false }),
+    );
+    near.position.set(0, WATER_Y + 1.75, -18);
+    near.renderOrder = 0;
+    this.scene.add(near);
 
     // obsidian water: gradient + shimmering reflection streaks from recent bursts
     const burstUniforms: THREE.IUniform[] = [];
@@ -736,7 +801,7 @@ class Engine3D implements EngineHandle {
             float dx = abs(vWorld.x - b.x + sin(vWorld.z * 4.0 + uTime * 2.2) * 0.22);
             float streak = exp(-dx * dx * 1.15);
             float sparkle = step(0.72, noise(vec2(vWorld.x * 14.0, vWorld.z * 26.0 - uTime * 3.0)));
-            col += uBurstColors[i] * streak * (0.12 + sparkle * 0.34) * fade;
+            col += uBurstColors[i] * streak * (0.22 + sparkle * 0.55) * fade;
           }
           float alpha = mix(0.88, 1.0, vUv.y);
           gl_FragColor = vec4(col, alpha);
@@ -861,7 +926,7 @@ class Engine3D implements EngineHandle {
         const u = Math.random() * 2 - 1;
         const th = Math.random() * Math.PI * 2;
         const s = Math.sqrt(1 - u * u);
-        const v = speed * (0.82 + Math.random() * 0.3);
+        const v = speed * (0.94 + Math.random() * 0.11); // thin spherical shell, like a real break
         this.spawn(
           x, y, z,
           Math.cos(th) * s * v, u * v * squashY, Math.sin(th) * s * v * 0.7,
@@ -876,7 +941,7 @@ class Engine3D implements EngineHandle {
         break;
       case 'willow': {
         const gold: [number, number, number] = [1, 0.76, 0.38];
-        sphere(Math.floor(540 * budget * scale), 5.4 * scale, [3.2, 4.8], 1.7, gold, 0.55, 2.6, 8);
+        sphere(Math.floor(560 * budget * scale), 4.9 * scale, [3.6, 5.4], 1.7, gold, 0.42, 3.1, 8);
         break;
       }
       case 'ring': {
@@ -937,7 +1002,7 @@ class Engine3D implements EngineHandle {
       case 'brocade': {
         // golden brocade crown: slow, dense, glittering fall
         const gold: [number, number, number] = [1, 0.74, 0.34];
-        sphere(Math.floor(520 * budget * scale), 5.0 * scale, [3.0, 4.6], 2.0, gold, 0.62, 2.3, 8 | 1);
+        sphere(Math.floor(540 * budget * scale), 4.7 * scale, [3.4, 5.0], 2.0, gold, 0.5, 2.8, 8 | 1);
         sphere(Math.floor(120 * budget * scale), 3.2 * scale, [2.2, 3.4], 1.7, white, 0.7, 2.0, 8 | 1);
         break;
       }
@@ -995,6 +1060,9 @@ class Engine3D implements EngineHandle {
 
     // core flash particles + smoke + light + water streak
     sphere(Math.floor(26 * budget), 1.1 * scale, [0.35, 0.7], 4.2, white, 2.2, 0.2, 0);
+    this.spawn(x, y, z, 0, 0, 0,
+      [color[0] * 0.6 + 0.4, color[1] * 0.6 + 0.38, color[2] * 0.6 + 0.34],
+      0.42, 30 * scale, 3.0, 0, 0); // soft break flash, decays like a photograph
     const smokeN = this.q === 'low' ? 3 : 7;
     for (let i = 0; i < smokeN; i++) this.spawnSmoke(x, y, z - 0.5, color, charge > 0.6);
     const light = this.flashPool.find((l) => l.intensity <= 0.01) ?? this.flashPool[0];
@@ -1173,8 +1241,8 @@ class Engine3D implements EngineHandle {
         this.launchRandom(rand(0.6, 1.1));
         this.nextAmbient = t + rand(1900, 3900);
       } else {
-        this.launchRandom(rand(0.5, 0.85));
-        this.nextAmbient = t + rand(3000, 6000);
+        this.launchRandom(rand(0.62, 1.0));
+        this.nextAmbient = t + rand(2400, 4800);
       }
     }
 
@@ -1212,8 +1280,11 @@ class Engine3D implements EngineHandle {
       r.x += (r.vx + Math.sin(r.age * 9 + r.wobble) * 0.35) * dt;
       r.y += r.vy * dt;
       // tail flame
-      this.spawn(r.x, r.y - 0.12, r.z, rand(-0.25, 0.25), rand(-2.4, -1.2), 0,
-        [1, 0.72, 0.34], rand(0.28, 0.5), rand(1.6, 2.6), 1.6, -0.6, 0);
+      for (let s = 0; s < 2; s++) {
+        this.spawn(r.x + rand(-0.05, 0.05), r.y - 0.12 - s * 0.14, r.z,
+          rand(-0.3, 0.3), rand(-2.6, -1.2), 0,
+          [1, 0.72, 0.34], rand(0.3, 0.6), rand(1.5, 2.5), 1.6, -0.6, 0);
+      }
       this.spawnTrail(prevX, prevY, r.z, r.x, r.y, r.z, [1, 0.8, 0.45], 0.75, 0.4);
       if (r.y >= r.targetY || r.vy < 0.4) {
         this.rockets.splice(i, 1);
@@ -1345,15 +1416,15 @@ class Engine3D implements EngineHandle {
         );
       }
       // velocity-aligned trail segment (subset, to respect budget)
-      const trailMod = this.q === 'high' ? 2 : this.q === 'medium' ? 3 : 5;
+      const trailMod = this.q === 'high' ? 1 : this.q === 'medium' ? 2 : 4;
       if ((flag & 8) && i % trailMod === 0) {
         const speed = Math.hypot(this.pVel[i3], this.pVel[i3 + 1]);
-        if (speed > 1.6) {
+        if (speed > 1.1) {
           this.spawnTrail(
-            prevX - this.pVel[i3] * 0.045, prevY - this.pVel[i3 + 1] * 0.045, prevZ,
+            prevX - this.pVel[i3] * 0.10, prevY - this.pVel[i3 + 1] * 0.10, prevZ,
             this.pPos[i3], this.pPos[i3 + 1], this.pPos[i3 + 2],
             [this.pBase[i3], this.pBase[i3 + 1], this.pBase[i3 + 2]],
-            0.34 * (1 - ratio), 0.34,
+            0.5 * (1 - ratio * 0.7), 0.6,
           );
         }
       }
@@ -1371,8 +1442,10 @@ class Engine3D implements EngineHandle {
         g += (0.42 - g) * k * 0.7;
         b += (0.12 - b) * k * 0.7;
       }
-      col[i3] = r; col[i3 + 1] = g; col[i3 + 2] = b;
-      let a = Math.min(1, life / 0.05) * Math.pow(1 - ratio, 1.35);
+      const hdr = 1.35 - ratio * 0.55;
+      col[i3] = r * hdr; col[i3 + 1] = g * hdr; col[i3 + 2] = b * hdr;
+      let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.15);
+      a *= 0.84 + 0.16 * Math.sin(this.elapsed * (5 + (this.pSeed[i] % 7)) + this.pSeed[i] * 9);
       if (flag & 1) {
         // strobe / crackle flicker, kept below photosensitivity risk rates
         a *= Math.sin(this.elapsed * 17 + this.pSeed[i] * 7) > 0.15 ? 1 : 0.12;
@@ -1382,7 +1455,7 @@ class Engine3D implements EngineHandle {
         a *= Math.sin(this.elapsed * 11 + this.pSeed[i] * 13) > -0.25 ? 1.15 : 0.18;
       }
       alpha[i] = a;
-      size[i] = this.pSize[i] * (1 - ratio * 0.45);
+      size[i] = this.pSize[i] * 1.85 * (1 - ratio * 0.35);
       i++;
     }
     this.pGeo.setDrawRange(0, this.pCount);
@@ -1447,7 +1520,7 @@ class Engine3D implements EngineHandle {
       col[i3] = 0.10 + this.sTint[i3] * lit;
       col[i3 + 1] = 0.11 + this.sTint[i3 + 1] * lit;
       col[i3 + 2] = 0.16 + this.sTint[i3 + 2] * lit;
-      alpha[i] = Math.sin(Math.min(1, ratio) * Math.PI) * 0.065;
+      alpha[i] = Math.sin(Math.min(1, ratio) * Math.PI) * 0.09;
       size[i] += dt * 7; // slow expansion
       i++;
     }
