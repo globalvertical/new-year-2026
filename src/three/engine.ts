@@ -246,31 +246,51 @@ const particleVert = /* glsl */ `
   uniform float uScale;
   uniform float uMirror;
   uniform float uTime;
+  uniform float uWaterNdcY;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vFog;
+  varying float vMirror;
+  varying vec2 vNdc;
   void main() {
     vColor = aColor;
     vAlpha = aAlpha;
+    vMirror = uMirror;
     vec3 p = position;
-    if (uMirror > 0.5) {
-      // reflected copy: ripple distortion grows with depth below waterline
-      float depth = clamp((${WATER_Y.toFixed(1)} - p.y) * 0.12, 0.0, 1.0);
-      p.x += sin(p.y * 3.4 + uTime * 2.1 + p.z * 1.3) * 0.20 * depth;
-      vAlpha *= 0.72 * (1.0 - depth * 0.45);
-    }
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float dist = max(1.0, -mv.z);
     // aerial perspective: far shells dissolve into the night haze
     vFog = smoothstep(24.0, 46.0, dist);
     gl_PointSize = aSize * uScale / dist;
-    gl_Position = projectionMatrix * mv;
+    vec4 clip = projectionMatrix * mv;
+    vNdc = clip.xy / max(clip.w, 0.0001);
+    if (uMirror > 0.5) {
+      // TRUE water reflection, done in screen space: the burst shape
+      // (sphere / willow arcs) is mirrored across the waterline into
+      // the water region, vertically compressed like a real reflection
+      // seen at a grazing angle, with ripple wobble growing downward.
+      float above = vNdc.y - uWaterNdcY;
+      if (above < -0.01) { vAlpha = 0.0; } // already below water: no reflection
+      float depth = clamp(above * 1.15, 0.0, 1.0);
+      float reflY = uWaterNdcY - above * 0.46;
+      float ripple = sin(reflY * 90.0 + uTime * 2.6 + vNdc.x * 14.0) * 0.006
+                   + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
+      float reflX = vNdc.x + ripple * (0.35 + depth);
+      clip.xy = vec2(reflX, reflY) * clip.w;
+      vNdc = vec2(reflX, reflY);
+      vAlpha *= 0.88 * (1.0 - depth * 0.38);
+      gl_PointSize *= 0.92;
+    }
+    gl_Position = clip;
   }
 `;
 const particleFrag = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vFog;
+  varying float vMirror;
+  varying vec2 vNdc;
+  uniform float uTime;
   void main() {
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv) * 2.0;
@@ -285,6 +305,13 @@ const particleFrag = /* glsl */ `
              + mix(vColor, vec3(1.0, 0.98, 0.94), 0.7) * core * 1.45;
     col = mix(col, vec3(0.05, 0.07, 0.13), vFog * 0.72);
     float a = clamp(core + corona + halo + streak, 0.0, 1.0) * vAlpha * (1.0 - vFog * 0.45);
+    if (vMirror > 0.5) {
+      // water surface breakup: horizontal ripple bands shatter the
+      // reflected shape into shimmering fragments, never a solid copy
+      float band = sin(vNdc.y * 260.0 + sin(vNdc.x * 46.0 + uTime * 1.9) * 2.4 + uTime * 3.2);
+      a *= 0.58 + 0.42 * smoothstep(-1.0, 0.35, band);
+      col *= vec3(0.82, 0.88, 1.02); // water cools the reflection
+    }
     if (a < 0.003) discard;
     gl_FragColor = vec4(col, a);
   }
@@ -294,18 +321,25 @@ const trailVert = /* glsl */ `
   attribute float aAlpha;
   uniform float uMirror;
   uniform float uTime;
+  uniform float uWaterNdcY;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
     vColor = aColor;
     vAlpha = aAlpha;
-    vec3 p = position;
+    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     if (uMirror > 0.5) {
-      float depth = clamp((${WATER_Y.toFixed(1)} - p.y) * 0.12, 0.0, 1.0);
-      p.x += sin(p.y * 2.6 + uTime * 1.7) * 0.14 * depth;
-      vAlpha *= 0.55 * (1.0 - depth * 0.4);
+      vec2 ndc = clip.xy / max(clip.w, 0.0001);
+      float above = ndc.y - uWaterNdcY;
+      if (above < -0.01) vAlpha = 0.0;
+      float depth = clamp(above * 1.15, 0.0, 1.0);
+      float reflY = uWaterNdcY - above * 0.46;
+      float ripple = sin(reflY * 90.0 + uTime * 2.6 + ndc.x * 14.0) * 0.006
+                   + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
+      clip.xy = vec2(ndc.x + ripple * (0.35 + depth), reflY) * clip.w;
+      vAlpha *= 0.72 * (1.0 - depth * 0.38);
     }
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    gl_Position = clip;
   }
 `;
 const trailFrag = /* glsl */ `
@@ -448,7 +482,7 @@ class Engine3D implements EngineHandle {
     const mkParticleMat = (mirror: boolean) => new THREE.ShaderMaterial({
       vertexShader: particleVert, fragmentShader: particleFrag,
       uniforms: {
-        uScale: { value: 300 }, uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 },
+        uScale: { value: 300 }, uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 },
       },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -459,8 +493,6 @@ class Engine3D implements EngineHandle {
     points.renderOrder = 6;
     this.scene.add(points);
     const mirror = new THREE.Points(this.pGeo, this.pMirrorMat);
-    mirror.scale.y = -0.68;
-    mirror.position.y = WATER_Y * 1.68;
     mirror.frustumCulled = false;
     mirror.renderOrder = 3;
     this.scene.add(mirror);
@@ -477,7 +509,7 @@ class Engine3D implements EngineHandle {
     this.tGeo.setDrawRange(0, 0);
     const mkTrailMat = (mirror: boolean) => new THREE.ShaderMaterial({
       vertexShader: trailVert, fragmentShader: trailFrag,
-      uniforms: { uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 } },
+      uniforms: { uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.tMat = mkTrailMat(false);
@@ -487,8 +519,6 @@ class Engine3D implements EngineHandle {
     trails.renderOrder = 5;
     this.scene.add(trails);
     const trailsMirror = new THREE.LineSegments(this.tGeo, this.tMirrorMat);
-    trailsMirror.scale.y = -0.68;
-    trailsMirror.position.y = WATER_Y * 1.68;
     trailsMirror.frustumCulled = false;
     trailsMirror.renderOrder = 3;
     this.scene.add(trailsMirror);
@@ -514,7 +544,7 @@ class Engine3D implements EngineHandle {
           if (a < 0.002) discard;
           gl_FragColor = vec4(vColor, a);
         }`,
-      uniforms: { uScale: { value: 300 }, uMirror: { value: 0 }, uTime: { value: 0 } },
+      uniforms: { uScale: { value: 300 }, uMirror: { value: 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,
     });
     const smoke = new THREE.Points(this.sGeo, smokeMat);
@@ -699,7 +729,7 @@ class Engine3D implements EngineHandle {
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     const mat = new THREE.ShaderMaterial({
       vertexShader: particleVert, fragmentShader: particleFrag,
-      uniforms: { uScale: { value: 160 }, uMirror: { value: 0 }, uTime: { value: 0 } },
+      uniforms: { uScale: { value: 160 }, uMirror: { value: 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     const stars = new THREE.Points(geo, mat);
@@ -845,7 +875,7 @@ class Engine3D implements EngineHandle {
             float dx = abs(vWorld.x - b.x + sin(vWorld.z * 4.0 + uTime * 2.2) * 0.22);
             float streak = exp(-dx * dx * 1.15);
             float sparkle = step(0.72, noise(vec2(vWorld.x * 14.0, vWorld.z * 26.0 - uTime * 3.0)));
-            col += uBurstColors[i] * streak * (0.22 + sparkle * 0.55) * fade;
+            col += uBurstColors[i] * streak * (0.045 + sparkle * 0.16) * fade;
           }
           float alpha = mix(0.62, 0.94, vUv.y);
           gl_FragColor = vec4(col, alpha);
@@ -1455,6 +1485,10 @@ class Engine3D implements EngineHandle {
     (this.digitPlane.material as THREE.MeshBasicMaterial).opacity = breathe;
 
     const time = this.elapsed;
+    // waterline in NDC for the screen-space reflection mirror
+    const wl = new THREE.Vector3(0, WATER_Y + 0.55, -16).project(this.camera);
+    this.pMirrorMat.uniforms.uWaterNdcY.value = wl.y;
+    this.tMirrorMat.uniforms.uWaterNdcY.value = wl.y;
     this.pMat.uniforms.uTime.value = time;
     this.pMirrorMat.uniforms.uTime.value = time;
     this.tMat.uniforms.uTime.value = time;
