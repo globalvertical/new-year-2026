@@ -66,8 +66,8 @@ export default function App() {
     const engine = createEngine(canvas, {
       reducedMotion,
       force2d,
-      onLaunch: (size) => audioRef.current?.launch(size),
-      onExplode: (size, pan) => audioRef.current?.explode(size, pan),
+      onLaunch: (size, depth, rise) => audioRef.current?.launch(size, depth, rise),
+      onExplode: (size, pan, depth) => audioRef.current?.explode(size, pan, depth),
       onFatal: () => {
         if (!force2d) {
           showToast('图形环境已切换为兼容模式，倒计时与烟花仍可使用');
