@@ -58,9 +58,16 @@ const WATER_Y = -6.4;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
+export function isMobileDevice(): boolean {
+  const ua = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const small = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) < 900;
+  return ua || Boolean(coarse && small);
+}
+
 function initialQuality(): Quality {
   const nav = navigator as Navigator & { deviceMemory?: number };
-  const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+  const mobile = isMobileDevice();
   const cores = navigator.hardwareConcurrency ?? 4;
   const mem = nav.deviceMemory ?? 4;
   if (!mobile && cores >= 8 && mem >= 8) return 'high';
@@ -129,7 +136,7 @@ class Fallback2D implements EngineHandle {
   }
 
   private explode(x: number, y: number, charge: number): void {
-    const n = Math.floor(160 + charge * 260);
+    const n = Math.floor(90 + charge * 140);
     const hue = pick([42, 36, 12, 330, 200, 265]);
     const speed = this.canvas.height * (0.16 + charge * 0.12);
     for (let i = 0; i < n && this.particles.length < 6500; i++) {
@@ -151,7 +158,7 @@ class Fallback2D implements EngineHandle {
     const w = canvas.width, h = canvas.height;
     // long-exposure: translucent wash instead of a hard clear, so stars
     // paint ribbons of light (matches the 3D afterimage look)
-    ctx.fillStyle = 'rgba(5,7,14,0.20)';
+    ctx.fillStyle = 'rgba(5,7,14,0.38)'; // fast decay: no flash accumulation
     ctx.fillRect(0, 0, w, h);
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, 'rgba(5,6,11,0.16)');
@@ -176,19 +183,10 @@ class Fallback2D implements EngineHandle {
         const n = 2 + Math.floor(Math.random() * 3);
         for (let i = 0; i < n; i++) this.launchAt(0.08 + (0.84 * i) / Math.max(1, n - 1) + rand(-0.04, 0.04), rand(0.14, 0.5), rand(0.5, 1.2));
       } else {
-        // choreographed phrase, not random spam: solo / pair / curtain
-        const phrase = Math.floor(Math.random() * 3);
-        if (phrase === 0) this.launchAt(rand(0.35, 0.65), rand(0.2, 0.32), 0.9);
-        else if (phrase === 1) {
-          this.launchAt(0.28, 0.38, 0.45);
-          window.setTimeout(() => !this.disposed && this.launchAt(0.72, 0.24, 0.95), 1100);
-        } else {
-          this.launchAt(0.2, 0.3, 0.75);
-          window.setTimeout(() => !this.disposed && this.launchAt(0.5, 0.22, 0.95), 550);
-          window.setTimeout(() => !this.disposed && this.launchAt(0.8, 0.3, 0.75), 1100);
-        }
+        // one modest shell at a time, long breathing room (anti-flashbang)
+        this.launchAt(rand(0.3, 0.7), rand(0.2, 0.34), rand(0.15, 0.4));
       }
-      this.nextAmbient = t + (finale ? rand(420, 800) : this.ambient === 'celebration' ? rand(4200, 6500) : rand(6500, 9500));
+      this.nextAmbient = t + (finale ? rand(900, 1400) : this.ambient === 'celebration' ? rand(7000, 10000) : rand(13000, 19000));
     }
 
     this.rockets = this.rockets.filter((r) => {
@@ -210,17 +208,12 @@ class Fallback2D implements EngineHandle {
       const a = 1 - p.life / p.max;
       const R = p.size * 5.2 * a + 1.2;
       const glow = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
-      glow.addColorStop(0, `hsla(${p.hue}, 100%, 92%, ${a})`);
-      glow.addColorStop(0.25, `hsla(${p.hue}, 95%, ${60 + a * 22}%, ${a * 0.75})`);
+      glow.addColorStop(0, `hsla(${p.hue}, 90%, 78%, ${a * 0.55})`);
+      glow.addColorStop(0.25, `hsla(${p.hue}, 85%, ${48 + a * 14}%, ${a * 0.38})`);
       glow.addColorStop(1, `hsla(${p.hue}, 90%, 50%, 0)`);
       ctx.fillStyle = glow;
       ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.fill();
-      // water reflection
-      const ry = h * 0.86 + (h * 0.86 - p.y) * 0.35;
-      if (ry < h) {
-        ctx.fillStyle = `hsla(${p.hue}, 95%, 62%, ${a * 0.55})`;
-        ctx.fillRect(p.x + Math.sin(p.y * 0.05 + t * 0.002) * 3, ry, p.size * 3.2, 2.2);
-      }
+      // no water reflection (removed per user request)
       return true;
     });
     ctx.globalCompositeOperation = 'source-over';
@@ -244,53 +237,28 @@ const particleVert = /* glsl */ `
   attribute vec3 aColor;
   attribute float aAlpha;
   uniform float uScale;
-  uniform float uMirror;
   uniform float uTime;
-  uniform float uWaterNdcY;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vFog;
-  varying float vMirror;
-  varying vec2 vNdc;
   void main() {
     vColor = aColor;
     vAlpha = aAlpha;
-    vMirror = uMirror;
     vec3 p = position;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     float dist = max(1.0, -mv.z);
     // aerial perspective: far shells dissolve into the night haze
     vFog = smoothstep(24.0, 46.0, dist);
     gl_PointSize = aSize * uScale / dist;
-    vec4 clip = projectionMatrix * mv;
-    vNdc = clip.xy / max(clip.w, 0.0001);
-    if (uMirror > 0.5) {
-      // TRUE water reflection, done in screen space: the burst shape
-      // (sphere / willow arcs) is mirrored across the waterline into
-      // the water region, vertically compressed like a real reflection
-      // seen at a grazing angle, with ripple wobble growing downward.
-      float above = vNdc.y - uWaterNdcY;
-      if (above < -0.01) { vAlpha = 0.0; } // already below water: no reflection
-      float depth = clamp(above * 1.15, 0.0, 1.0);
-      float reflY = uWaterNdcY - above * 0.60;
-      float ripple = sin(reflY * 90.0 + uTime * 2.6 + vNdc.x * 14.0) * 0.004
-                   + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
-      float reflX = vNdc.x + ripple * (0.35 + depth);
-      clip.xy = vec2(reflX, reflY) * clip.w;
-      vNdc = vec2(reflX, reflY);
-      vAlpha *= 1.30 * (1.0 - depth * 0.22);
-      gl_PointSize *= 1.30;
-    }
-    gl_Position = clip;
+    gl_Position = projectionMatrix * mv;
   }
 `;
 const particleFrag = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
   varying float vFog;
-  varying float vMirror;
-  varying vec2 vNdc;
   uniform float uTime;
+  uniform float uBrightness;
   void main() {
     vec2 uv = gl_PointCoord - 0.5;
     float d = length(uv) * 2.0;
@@ -298,20 +266,16 @@ const particleFrag = /* glsl */ `
     // photographic star: white-hot core, coloured corona, wide soft halo,
     // faint horizontal anamorphic streak — no hard-edged dots.
     float core = exp(-d * d * 14.0);
-    float corona = exp(-d * d * 3.2) * 0.38;
-    float halo = exp(-d * 2.6) * 0.09;
-    float streak = exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 3.4) * 0.16;
+    float corona = exp(-d * d * 3.2) * 0.22;
+    float halo = exp(-d * 2.6) * 0.045;
+    float streak = exp(-abs(uv.y) * 26.0) * exp(-abs(uv.x) * 3.4) * 0.07;
     vec3 col = vColor * (corona + halo + streak)
-             + mix(vColor, vec3(1.0, 0.98, 0.94), 0.7) * core * 1.45;
+             + mix(vColor, vec3(1.0, 0.98, 0.94), 0.55) * core * 0.72;
     col = mix(col, vec3(0.05, 0.07, 0.13), vFog * 0.72);
+    col *= uBrightness;
+    // hard highlight clamp: additive overlap can never blow out to white
+    col = col / (1.0 + col * 1.6);
     float a = clamp(core + corona + halo + streak, 0.0, 1.0) * vAlpha * (1.0 - vFog * 0.45);
-    if (vMirror > 0.5) {
-      // water surface breakup: horizontal ripple bands shatter the
-      // reflected shape into shimmering fragments, never a solid copy
-      float band = sin(vNdc.y * 260.0 + sin(vNdc.x * 46.0 + uTime * 1.9) * 2.4 + uTime * 3.2);
-      a *= 0.78 + 0.22 * smoothstep(-1.0, 0.35, band);
-      col *= vec3(1.25, 1.32, 1.55); // bright enough to read as the burst mirrored in water
-    }
     if (a < 0.003) discard;
     gl_FragColor = vec4(col, a);
   }
@@ -319,33 +283,23 @@ const particleFrag = /* glsl */ `
 const trailVert = /* glsl */ `
   attribute vec3 aColor;
   attribute float aAlpha;
-  uniform float uMirror;
-  uniform float uTime;
-  uniform float uWaterNdcY;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
     vColor = aColor;
     vAlpha = aAlpha;
-    vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    if (uMirror > 0.5) {
-      vec2 ndc = clip.xy / max(clip.w, 0.0001);
-      float above = ndc.y - uWaterNdcY;
-      if (above < -0.01) vAlpha = 0.0;
-      float depth = clamp(above * 1.15, 0.0, 1.0);
-      float reflY = uWaterNdcY - above * 0.60;
-      float ripple = sin(reflY * 90.0 + uTime * 2.6 + ndc.x * 14.0) * 0.004
-                   + sin(reflY * 210.0 - uTime * 3.8) * 0.0035;
-      clip.xy = vec2(ndc.x + ripple * (0.35 + depth), reflY) * clip.w;
-      vAlpha *= 1.05 * (1.0 - depth * 0.22);
-    }
-    gl_Position = clip;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 const trailFrag = /* glsl */ `
   varying vec3 vColor;
   varying float vAlpha;
-  void main() { gl_FragColor = vec4(vColor, vAlpha); }
+  uniform float uBrightness;
+  void main() {
+    vec3 col = vColor * uBrightness;
+    col = col / (1.0 + col * 1.6);
+    gl_FragColor = vec4(col, vAlpha);
+  }
 `;
 
 interface Rocket {
@@ -391,7 +345,8 @@ class Engine3D implements EngineHandle {
   private pAlphaAttr = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES), 1);
   private pSizeAttr = new THREE.BufferAttribute(new Float32Array(MAX_PARTICLES), 1);
   private pMat: THREE.ShaderMaterial;
-  private pMirrorMat: THREE.ShaderMaterial;
+  private readonly mobile = isMobileDevice();
+  private readonly brightness = isMobileDevice() ? 0.42 : 0.72;
 
   // trail segments pool
   private tCount = 0;
@@ -403,7 +358,6 @@ class Engine3D implements EngineHandle {
   private tGeo = new THREE.BufferGeometry();
   private tAlphaAttr = new THREE.BufferAttribute(new Float32Array(MAX_TRAILS * 2), 1);
   private tMat: THREE.ShaderMaterial;
-  private tMirrorMat: THREE.ShaderMaterial;
 
   // smoke pool
   private sCount = 0;
@@ -458,7 +412,7 @@ class Engine3D implements EngineHandle {
       stencil: false, depth: true,
     });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = this.mobile ? 0.68 : 0.86;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
 
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
@@ -479,23 +433,18 @@ class Engine3D implements EngineHandle {
     this.pGeo.setAttribute('aAlpha', this.pAlphaAttr);
     this.pGeo.setAttribute('aSize', this.pSizeAttr);
     this.pGeo.setDrawRange(0, 0);
-    const mkParticleMat = (mirror: boolean) => new THREE.ShaderMaterial({
+    this.pMat = new THREE.ShaderMaterial({
       vertexShader: particleVert, fragmentShader: particleFrag,
       uniforms: {
-        uScale: { value: 300 }, uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 },
+        uScale: { value: 300 }, uTime: { value: 0 }, uBrightness: { value: this.brightness },
       },
-      transparent: true, depthWrite: false, depthTest: !mirror, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-    this.pMat = mkParticleMat(false);
-    this.pMirrorMat = mkParticleMat(true);
     const points = new THREE.Points(this.pGeo, this.pMat);
     points.frustumCulled = false;
     points.renderOrder = 6;
     this.scene.add(points);
-    const mirror = new THREE.Points(this.pGeo, this.pMirrorMat);
-    mirror.frustumCulled = false;
-    mirror.renderOrder = 8;
-    this.scene.add(mirror);
+    // no mirrored copy: water reflection removed per user request
 
     // trails
     const tPosAttr = new THREE.BufferAttribute(this.tPos, 3);
@@ -507,21 +456,15 @@ class Engine3D implements EngineHandle {
     this.tGeo.setAttribute('aColor', tColAttr);
     this.tGeo.setAttribute('aAlpha', this.tAlphaAttr);
     this.tGeo.setDrawRange(0, 0);
-    const mkTrailMat = (mirror: boolean) => new THREE.ShaderMaterial({
+    this.tMat = new THREE.ShaderMaterial({
       vertexShader: trailVert, fragmentShader: trailFrag,
-      uniforms: { uMirror: { value: mirror ? 1 : 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
-      transparent: true, depthWrite: false, depthTest: !mirror, blending: THREE.AdditiveBlending,
+      uniforms: { uBrightness: { value: this.brightness } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-    this.tMat = mkTrailMat(false);
-    this.tMirrorMat = mkTrailMat(true);
     const trails = new THREE.LineSegments(this.tGeo, this.tMat);
     trails.frustumCulled = false;
     trails.renderOrder = 5;
     this.scene.add(trails);
-    const trailsMirror = new THREE.LineSegments(this.tGeo, this.tMirrorMat);
-    trailsMirror.frustumCulled = false;
-    trailsMirror.renderOrder = 7;
-    this.scene.add(trailsMirror);
 
     // smoke
     const sPosAttr = new THREE.BufferAttribute(this.sPos, 3);
@@ -544,7 +487,7 @@ class Engine3D implements EngineHandle {
           if (a < 0.002) discard;
           gl_FragColor = vec4(vColor, a);
         }`,
-      uniforms: { uScale: { value: 300 }, uMirror: { value: 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
+      uniforms: { uScale: { value: 300 }, uTime: { value: 0 } },
       transparent: true, depthWrite: false, blending: THREE.NormalBlending,
     });
     const smoke = new THREE.Points(this.sGeo, smokeMat);
@@ -589,7 +532,7 @@ class Engine3D implements EngineHandle {
   quality(): Quality { return this.q; }
 
   private particleCap(): number {
-    return this.q === 'high' ? 38000 : this.q === 'medium' ? 10500 : 4500;
+    return this.mobile ? 5200 : this.q === 'high' ? 26000 : this.q === 'medium' ? 9000 : 4500;
   }
 
   private applyQuality(force = false): void {
@@ -609,10 +552,10 @@ class Engine3D implements EngineHandle {
       // Long-exposure frame feedback: stars paint luminous ribbons instead
       // of dotted particle trails — the single biggest realism lever.
       this.afterimage = new AfterimagePass(
-        this.opts.reducedMotion ? 0.5 : this.q === 'high' ? 0.76 : 0.62,
+        this.mobile ? 0.30 : this.opts.reducedMotion ? 0.35 : this.q === 'high' ? 0.60 : 0.42,
       );
       this.composer.addPass(this.afterimage);
-      this.bloom = new UnrealBloomPass(size, this.q === 'high' ? 0.72 : 0.42, 0.55, 0.58);
+      this.bloom = new UnrealBloomPass(size, this.mobile ? 0.10 : this.q === 'high' ? 0.34 : 0.16, 0.4, 0.78);
       this.composer.addPass(this.bloom);
       const grain = new ShaderPass({
         uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
@@ -622,7 +565,7 @@ class Engine3D implements EngineHandle {
           float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
           void main(){
             vec4 c = texture2D(tDiffuse, vUv);
-            c.rgb = c.rgb / (1.0 + max(c.rgb - 0.85, 0.0) * 0.9); // soft highlight roll-off
+            c.rgb = c.rgb / (1.0 + max(c.rgb - 0.45, 0.0) * 2.2); // strong highlight clamp, no blow-out
             float d = distance(vUv, vec2(0.5, 0.46));
             c.rgb *= smoothstep(0.95, 0.42, d) * 0.38 + 0.62; // vignette
             c.rgb += (hash(vUv * vec2(1920.0,1080.0) + fract(uTime)) - 0.5) * 0.028; // film grain
@@ -634,7 +577,7 @@ class Engine3D implements EngineHandle {
       this.composer.addPass(grain);
       this.composer.addPass(new OutputPass());
     } else if (this.bloom) {
-      this.bloom.strength = this.q === 'high' ? 0.72 : 0.42;
+      this.bloom.strength = this.mobile ? 0.10 : this.q === 'high' ? 0.34 : 0.16;
     }
     this.resize();
   }
@@ -649,7 +592,6 @@ class Engine3D implements EngineHandle {
     this.composer?.setSize(w, h);
     const scale = h * this.renderer.getPixelRatio() * 0.17;
     this.pMat.uniforms.uScale.value = scale;
-    this.pMirrorMat.uniforms.uScale.value = scale;
     if (this.smokeMat) this.smokeMat.uniforms.uScale.value = scale;
     // keep digits inside the visible width on portrait phones
     const visH = 2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.zoom;
@@ -729,7 +671,7 @@ class Engine3D implements EngineHandle {
     geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     const mat = new THREE.ShaderMaterial({
       vertexShader: particleVert, fragmentShader: particleFrag,
-      uniforms: { uScale: { value: 160 }, uMirror: { value: 0 }, uTime: { value: 0 }, uWaterNdcY: { value: -0.37 } },
+      uniforms: { uScale: { value: 160 }, uTime: { value: 0 }, uBrightness: { value: 0.5 } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     const stars = new THREE.Points(geo, mat);
@@ -818,7 +760,7 @@ class Engine3D implements EngineHandle {
       new THREE.PlaneGeometry(94, 7.8),
       new THREE.MeshBasicMaterial({
         map: (near.material as THREE.MeshBasicMaterial).map,
-        transparent: true, depthWrite: false, opacity: 0.16,
+        transparent: true, depthWrite: false, opacity: 0.05,
       }),
     );
     cityReflection.scale.y = -0.55;
@@ -826,16 +768,8 @@ class Engine3D implements EngineHandle {
     cityReflection.renderOrder = 2;
     this.scene.add(cityReflection);
 
-    // obsidian water: gradient + shimmering reflection streaks from recent bursts
-    const burstUniforms: THREE.IUniform[] = [];
-    for (let i = 0; i < 8; i++) burstUniforms.push({ value: new THREE.Vector4(0, 0, -10, 0) });
-    const burstColors: THREE.IUniform[] = [];
-    for (let i = 0; i < 8; i++) burstColors.push({ value: new THREE.Color(0, 0, 0) });
-    this.waterUniforms = {
-      uTime: { value: 0 },
-      uBursts: { value: burstUniforms.map((u) => u.value) },
-      uBurstColors: { value: burstColors.map((u) => u.value) },
-    };
+    // calm dark water: gradient + faint ripple sheen only
+    this.waterUniforms = { uTime: { value: 0 } };
     const waterMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -850,8 +784,6 @@ class Engine3D implements EngineHandle {
         }`,
       fragmentShader: /* glsl */ `
         uniform float uTime;
-        uniform vec4 uBursts[8];      // x, y, startTime, strength
-        uniform vec3 uBurstColors[8];
         varying vec2 vUv; varying vec3 vWorld;
         float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
         float noise(vec2 p){
@@ -866,17 +798,8 @@ class Engine3D implements EngineHandle {
           vec3 col = mix(sheen, deep, smoothstep(0.0, 1.0, vUv.y));
           float ripple = noise(vec2(vWorld.x * 1.6, vWorld.z * 3.2 - uTime * 0.35));
           col += vec3(0.06, 0.07, 0.10) * smoothstep(0.62, 0.95, ripple) * 0.35;
-          // golden path shimmer under each recent burst
-          for (int i = 0; i < 8; i++) {
-            vec4 b = uBursts[i];
-            float age = uTime - b.z;
-            if (b.w <= 0.0 || age < 0.0 || age > 3.2) continue;
-            float fade = (1.0 - age / 3.2) * b.w;
-            float dx = abs(vWorld.x - b.x + sin(vWorld.z * 4.0 + uTime * 2.2) * 0.22);
-            float streak = exp(-dx * dx * 1.15);
-            float sparkle = step(0.72, noise(vec2(vWorld.x * 14.0, vWorld.z * 26.0 - uTime * 3.0)));
-            col += uBurstColors[i] * streak * (0.045 + sparkle * 0.16) * fade;
-          }
+          // calm dark water: no firework reflection, only faint ripple sheen
+          col += vec3(0.10, 0.08, 0.04) * smoothstep(0.78, 0.98, ripple) * 0.05;
           float alpha = mix(0.62, 0.94, vUv.y);
           gl_FragColor = vec4(col, alpha);
         }`,
@@ -887,16 +810,6 @@ class Engine3D implements EngineHandle {
     water.renderOrder = 1;
     this.scene.add(water);
   }
-  private burstCursor = 0;
-
-  private noteBurstForWater(x: number, y: number, color: [number, number, number], strength: number): void {
-    const bursts = this.waterUniforms.uBursts.value as THREE.Vector4[];
-    const colors = this.waterUniforms.uBurstColors.value as THREE.Color[];
-    const i = this.burstCursor++ % 8;
-    bursts[i].set(x, y, this.elapsed, strength);
-    colors[i].setRGB(color[0], color[1], color[2]);
-  }
-
   /* ---------------- spawning ---------------- */
   private spawn(
     x: number, y: number, z: number, vx: number, vy: number, vz: number,
@@ -990,8 +903,8 @@ class Engine3D implements EngineHandle {
     x: number, y: number, z: number, charge: number,
     type: ShellType, color: [number, number, number],
   ): void {
-    const scale = 0.75 + charge * 0.85 + rand(-0.08, 0.14);
-    const budget = this.q === 'high' ? 0.92 : this.q === 'medium' ? 0.42 : 0.28;
+    const scale = (0.75 + charge * 0.85 + rand(-0.08, 0.14)) * (this.mobile ? 0.68 : 0.9);
+    const budget = this.mobile ? 0.20 : this.q === 'high' ? 0.70 : this.q === 'medium' ? 0.34 : 0.22;
     const white: [number, number, number] = [1, 0.97, 0.9];
     const sphere = (
       n: number, speed: number, life: [number, number], size: number,
@@ -1135,20 +1048,20 @@ class Engine3D implements EngineHandle {
     }
 
     // core flash particles + smoke + light + water streak
-    sphere(Math.floor(26 * budget), 1.1 * scale, [0.35, 0.7], 4.2, white, 2.2, 0.2, 0);
+    sphere(Math.floor(14 * budget), 1.1 * scale, [0.3, 0.55], 3.0, white, 2.2, 0.2, 0);
     this.spawn(x, y, z, 0, 0, 0,
       [color[0] * 0.6 + 0.4, color[1] * 0.6 + 0.38, color[2] * 0.6 + 0.34],
-      0.3, 15 * scale, 3.0, 0, 0); // soft break flash, decays like a photograph
+      0.22, (this.mobile ? 5.5 : 8.5) * scale, 3.0, 0, 0); // small break flash, never a flashbang
     const smokeN = this.q === 'low' ? 3 : 7;
     for (let i = 0; i < smokeN; i++) this.spawnSmoke(x, y, z - 0.5, color, charge > 0.6);
     const light = this.flashPool.find((l) => l.intensity <= 0.01) ?? this.flashPool[0];
     light.position.set(x, y, z + 3);
     light.color.setRGB(color[0], color[1], color[2]);
-    const peak = this.opts.reducedMotion ? 60 : 150 * scale;
+    const peak = this.mobile ? 26 * scale : this.opts.reducedMotion ? 30 : 70 * scale;
     light.intensity = peak;
     this.flashes = this.flashes.filter((f) => f.light !== light);
     this.flashes.push({ light, life: 0, max: 0.55, peak });
-    this.noteBurstForWater(x, y, color, Math.min(1.4, scale));
+    // water stays calm: bursts no longer paint reflection streaks
     const { w } = this.viewSize();
     this.opts.onExplode?.(0.65 + charge * 0.8, THREE.MathUtils.clamp(x / (w / 2), -1, 1),
       Math.min(1, Math.max(0, (2.2 - z) / 9.7)));
@@ -1171,12 +1084,12 @@ class Engine3D implements EngineHandle {
     const jewel = pick([copper, emerald, sapphire]);
     const now = this.elapsed;
     const q = this.ambientQueue;
-    const chargeScale = this.q === 'high' ? 1 : 0.72;
+    const chargeScale = this.mobile ? 0.42 : this.q === 'high' ? 0.85 : 0.62;
     const add = (dt: number, x: number, y: number, charge: number,
       type: ShellType, z: number, color: [number, number, number]) =>
       q.push({ at: now + dt, x, y, charge: charge * chargeScale, type, z, color });
     const celebration = this.ambient === 'celebration';
-    const phrase = Math.floor(Math.random() * (celebration ? 6 : 5));
+    const phrase = this.mobile ? Math.floor(Math.random() * 2) : Math.floor(Math.random() * (celebration ? 6 : 5));
     let duration = 3;
     switch (phrase) {
       case 0: // solo statement, far and high, then silence
@@ -1201,7 +1114,7 @@ class Engine3D implements EngineHandle {
         add(2.3, X(0.05), 6.4, 0.7, 'ring', -6.5, ivory);
         duration = 5.4;
         break;
-      case 4: // intimate pair low over the water, reflections carry it
+      case 4: // intimate pair low over the water
         add(0, X(-0.16), 2.6, 0.5, 'palm', 1.8, deepGold);
         add(0.9, X(0.18), 3.1, 0.55, 'crossette', 0.8, jewel);
         duration = 4.2;
@@ -1217,7 +1130,7 @@ class Engine3D implements EngineHandle {
     }
     q.sort((a, b) => a.at - b.at);
     // breathing room after each phrase — restraint is what reads expensive
-    const pause = celebration ? rand(3.0, 5.0) : this.q === 'high' ? rand(3.5, 6.5) : rand(8.0, 13.0);
+    const pause = this.mobile ? (celebration ? rand(9.0, 14.0) : rand(15.0, 23.0)) : celebration ? rand(5.0, 8.0) : this.q === 'high' ? rand(5.0, 8.5) : rand(10.0, 16.0);
     this.nextAmbient = performance.now() + (duration + pause) * 1000;
   }
 
@@ -1253,7 +1166,7 @@ class Engine3D implements EngineHandle {
     const x = (e.x - 0.5) * Math.min(w, 44);
     const y = (0.5 - e.y) * h + 0.4;
     const z = e.layer === 'far' ? -7.5 : e.layer === 'near' ? 2.2 : -2.5;
-    const scaleCharge = this.camera.aspect < 0.85 ? e.charge * 0.92 : e.charge;
+    const scaleCharge = e.charge * (this.mobile ? 0.5 : this.camera.aspect < 0.85 ? 0.8 : 0.9);
     if (!this.opts.reducedMotion && (e.at < 1 || (e.at >= 26 && e.at < 33))) {
       this.shake = Math.max(this.shake, 0.055);
     }
@@ -1382,7 +1295,7 @@ class Engine3D implements EngineHandle {
         this.dynScale = Math.max(0.75, this.dynScale - 0.12);
         this.lastQualityChange = t;
         this.applyQuality();
-      } else if (this.frameEma < 12.5 && this.q !== 'high' && this.elapsed > 20) {
+      } else if (this.frameEma < 12.5 && this.q !== 'high' && this.elapsed > 20 && !this.mobile) {
         this.q = this.q === 'low' ? 'medium' : 'high';
         this.lastQualityChange = t;
         this.applyQuality();
@@ -1485,14 +1398,7 @@ class Engine3D implements EngineHandle {
     (this.digitPlane.material as THREE.MeshBasicMaterial).opacity = breathe;
 
     const time = this.elapsed;
-    // waterline in NDC for the screen-space reflection mirror
-    const wl = new THREE.Vector3(0, WATER_Y + 0.55, -16).project(this.camera);
-    this.pMirrorMat.uniforms.uWaterNdcY.value = wl.y;
-    this.tMirrorMat.uniforms.uWaterNdcY.value = wl.y;
     this.pMat.uniforms.uTime.value = time;
-    this.pMirrorMat.uniforms.uTime.value = time;
-    this.tMat.uniforms.uTime.value = time;
-    this.tMirrorMat.uniforms.uTime.value = time;
     this.skyMat.uniforms.uTime.value = time;
     this.waterUniforms.uTime.value = time;
     if (this.grainPass) this.grainPass.uniforms.uTime.value = time;
@@ -1588,7 +1494,7 @@ class Engine3D implements EngineHandle {
             prevX - this.pVel[i3] * 0.14, prevY - this.pVel[i3 + 1] * 0.14, prevZ,
             this.pPos[i3], this.pPos[i3 + 1], this.pPos[i3 + 2],
             [this.pBase[i3], this.pBase[i3 + 1], this.pBase[i3 + 2]],
-            0.36 * (1 - ratio * 0.7), 0.95,
+            (this.mobile ? 0.16 : 0.24) * (1 - ratio * 0.7), 0.8,
           );
         }
       }
@@ -1606,9 +1512,9 @@ class Engine3D implements EngineHandle {
         g += (0.42 - g) * k * 0.7;
         b += (0.12 - b) * k * 0.7;
       }
-      const hdr = 1.02 - ratio * 0.38;
+      const hdr = 0.78 - ratio * 0.30;
       col[i3] = r * hdr; col[i3 + 1] = g * hdr; col[i3 + 2] = b * hdr;
-      let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.25) * 0.88;
+      let a = Math.min(1, life / 0.04) * Math.pow(1 - ratio, 1.25) * (this.mobile ? 0.5 : 0.68);
       a *= 0.84 + 0.16 * Math.sin(this.elapsed * (5 + (this.pSeed[i] % 7)) + this.pSeed[i] * 9);
       if (flag & 1) {
         // strobe / crackle flicker, kept below photosensitivity risk rates
